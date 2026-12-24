@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -22,6 +23,30 @@ DEFAULT_PRIVACY_EXCLUDED_WINDOWS = [
 ]
 
 KEY_POOL_PROVIDERS = ("gemini", "fish", "firecrawl", "openai", "anthropic", "openrouter")
+
+
+def slugify_provider_id(raw: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "-", raw.strip().lower()).strip("-_")
+    return slug or f"provider-{uuid4().hex[:6]}"
+
+
+class CustomProvider(BaseModel):
+    id: str
+    name: str
+    base_url: str
+    api_format: Literal["openai_compatible", "anthropic_compatible"] = "openai_compatible"
+    default_model: str
+    requires_api_key: bool = True
+    extra_headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+
+    @property
+    def pool_key(self) -> str:
+        return f"custom:{self.id}"
+
+    @property
+    def provider_spec(self) -> str:
+        return f"custom:{self.id}:{self.default_model}"
 
 
 class ApiKeyEntry(BaseModel):
@@ -75,7 +100,7 @@ class VoiceProfile(BaseModel):
 
 
 class StrataConfig(BaseModel):
-    # Primary reasoning/planning model ("provider:model" or CLI subscription)
+    # Primary reasoning/planning model ("provider:model", "custom:<id>:<model>", or CLI subscription)
     active_provider: str = "local:heuristic"
     active_model: str = "auto"
 
@@ -119,6 +144,9 @@ class StrataConfig(BaseModel):
     research_provider: Literal["firecrawl", "direct"] = "firecrawl"
     studio_provider: Literal["nano-banana", "local-canvas"] = "nano-banana"
 
+    # Custom OpenAI-compatible & Anthropic-compatible providers
+    custom_providers: list[CustomProvider] = Field(default_factory=list)
+
     # Multi-key rotation & failover
     key_rotation_strategy: Literal["round_robin", "priority_failover"] = "round_robin"
     key_pools: dict[str, list[ApiKeyEntry]] = Field(
@@ -131,6 +159,18 @@ class StrataConfig(BaseModel):
 
     # Legacy single-key secrets (also hydrated from env)
     secrets: ProviderSecrets = Field(default_factory=ProviderSecrets)
+
+    def get_custom_provider(self, provider_id: str) -> CustomProvider | None:
+        clean = provider_id.strip().lower()
+        if clean.startswith("custom:"):
+            clean = clean.split(":", 1)[1]
+        for cp in self.custom_providers:
+            if cp.id.lower() == clean:
+                return cp
+        return None
+
+    def all_key_pool_providers(self) -> list[str]:
+        return list(KEY_POOL_PROVIDERS) + [cp.pool_key for cp in self.custom_providers]
 
     def resolve_secret(self, field_name: str, env_var: str) -> str:
         # Check multi-key pool first
@@ -175,7 +215,7 @@ class StrataConfig(BaseModel):
         data["secrets"] = masked_secrets
         data["key_pools"] = {
             prov: [entry.masked() for entry in self.key_pools.get(prov, [])]
-            for prov in KEY_POOL_PROVIDERS
+            for prov in self.all_key_pool_providers()
         }
         return data
 
@@ -205,8 +245,8 @@ def load_config(data_dir: Path | None = None) -> StrataConfig:
     else:
         cfg = StrataConfig()
 
-    # Ensure all known providers exist in key_pools
-    for prov in KEY_POOL_PROVIDERS:
+    # Ensure all known and custom providers exist in key_pools
+    for prov in cfg.all_key_pool_providers():
         cfg.key_pools.setdefault(prov, [])
 
     if os.environ.get("STRATA_MODE") in ("safety", "yolo"):

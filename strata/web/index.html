@@ -229,6 +229,48 @@
           </div>
         </form>
 
+        <form class="settings-group border-top" id="customProviderForm">
+          <h2 class="col-heading">Custom Providers (OpenAI / Anthropic-Compatible)</h2>
+          <p class="muted-copy">Connect Groq, DeepSeek, Together, Fireworks, Mistral, LM Studio, vLLM, or any custom endpoint without an OpenAI or Anthropic subscription.</p>
+          <div class="field-grid">
+            <div class="field">
+              <span>Quick Preset</span>
+              <div id="cpPresetMount"></div>
+            </div>
+            <div class="field">
+              <span>API Format</span>
+              <div id="cpFormatMount"></div>
+            </div>
+            <label class="field">
+              <span>Provider Name</span>
+              <input type="text" id="cpNameInput" placeholder="e.g. Groq or LM Studio" required />
+            </label>
+            <label class="field">
+              <span>Default Model</span>
+              <input type="text" id="cpModelInput" placeholder="e.g. llama-3.3-70b-versatile" required />
+            </label>
+          </div>
+          <label class="field spaced-top">
+            <span>Base URL</span>
+            <input type="text" id="cpBaseUrlInput" placeholder="https://api.groq.com/openai/v1" required />
+          </label>
+          <label class="field spaced-top">
+            <span>API Key(s) (Optional for Local Servers)</span>
+            <div class="secret-shell">
+              <input type="password" id="cpKeysInput" placeholder="Paste one or comma-separated keys..." />
+              <button type="button" class="secret-toggle">Show</button>
+            </div>
+          </label>
+          <div class="check-row spaced-top">
+            <label class="check-label"><input type="checkbox" id="cpRequiresKey" checked /><span>Requires API key</span></label>
+            <label class="check-label"><input type="checkbox" id="cpSetActive" checked /><span>Set as active provider</span></label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Add Custom Provider</button>
+          </div>
+          <div class="key-pool-list" id="customProviderList"></div>
+        </form>
+
         <form class="settings-group border-top" id="keyPoolForm">
           <h2 class="col-heading">Multi-Key Pools</h2>
           <p class="muted-copy">Add multiple API keys per provider (paste one per line or comma-separated) for automatic rotation and 429 rate-limit failover.</p>

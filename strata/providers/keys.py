@@ -26,7 +26,7 @@ _PROVIDER_ENV_MAP: dict[str, tuple[str, str]] = {
 
 
 class KeyPoolManager:
-    """Manages multiple API keys per provider with round-robin / priority failover and rate-limit cooldown."""
+    """Manages multiple API keys per provider (built-in or custom) with failover and cooldown."""
 
     def __init__(self, config: StrataConfig, data_dir: Path | None = None) -> None:
         self.config = config
@@ -35,15 +35,19 @@ class KeyPoolManager:
 
     def normalize_provider(self, provider: str) -> str:
         low = provider.strip().lower()
-        if low not in KEY_POOL_PROVIDERS:
-            raise ValueError(f"Unsupported key pool provider '{provider}'. Choose from: {', '.join(KEY_POOL_PROVIDERS)}")
-        return low
+        if low in KEY_POOL_PROVIDERS:
+            return low
+        cp = self.config.get_custom_provider(low)
+        if cp is not None:
+            return cp.pool_key
+        known = ", ".join(self.config.all_key_pool_providers())
+        raise ValueError(f"Unsupported key pool provider '{provider}'. Choose from: {known}")
 
     def list_pools(self) -> dict[str, list[dict[str, Any]]]:
         now = time.time()
         return {
             prov: [entry.masked(now=now) for entry in self.config.key_pools.get(prov, [])]
-            for prov in KEY_POOL_PROVIDERS
+            for prov in self.config.all_key_pool_providers()
         }
 
     def add_keys(self, provider: str, raw_keys: str, label: str = "") -> list[ApiKeyEntry]:
@@ -127,23 +131,39 @@ class KeyPoolManager:
         # Fallback: plural env var, legacy single secret, or singular env var
         out: list[tuple[str, ApiKeyEntry | None]] = []
         seen: set[str] = set()
-        field_name, env_var = _PROVIDER_ENV_MAP[prov]
 
-        plural_env = os.environ.get(f"{env_var}S", "").strip()
-        for tok in [k.strip() for k in plural_env.split(",") if k.strip()]:
-            if tok not in seen:
-                out.append((tok, None))
-                seen.add(tok)
+        if prov in _PROVIDER_ENV_MAP:
+            field_name, env_var = _PROVIDER_ENV_MAP[prov]
+            plural_env = os.environ.get(f"{env_var}S", "").strip()
+            for tok in [k.strip() for k in plural_env.split(",") if k.strip()]:
+                if tok not in seen:
+                    out.append((tok, None))
+                    seen.add(tok)
 
-        legacy = (getattr(self.config.secrets, field_name, "") or "").strip()
-        if legacy and legacy not in seen:
-            out.append((legacy, None))
-            seen.add(legacy)
+            legacy = (getattr(self.config.secrets, field_name, "") or "").strip()
+            if legacy and legacy not in seen:
+                out.append((legacy, None))
+                seen.add(legacy)
 
-        singular_env = os.environ.get(env_var, "").strip()
-        if singular_env and singular_env not in seen:
-            out.append((singular_env, None))
-            seen.add(singular_env)
+            singular_env = os.environ.get(env_var, "").strip()
+            if singular_env and singular_env not in seen:
+                out.append((singular_env, None))
+                seen.add(singular_env)
+        elif prov.startswith("custom:"):
+            slug_env = re.sub(r"[^A-Z0-9]+", "_", prov.split(":", 1)[1].upper()).strip("_")
+            for env_name in (
+                f"CUSTOM_{slug_env}_API_KEYS",
+                f"{slug_env}_API_KEYS",
+                f"CUSTOM_{slug_env}_API_KEY",
+                f"{slug_env}_API_KEY",
+            ):
+                val = os.environ.get(env_name, "").strip()
+                if not val:
+                    continue
+                for tok in [k.strip() for k in val.split(",") if k.strip()]:
+                    if tok not in seen:
+                        out.append((tok, None))
+                        seen.add(tok)
 
         return out
 

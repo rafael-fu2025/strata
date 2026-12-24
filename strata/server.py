@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from strata.agent import StrataAgent
+from strata.config import CustomProvider, save_config, slugify_provider_id
 from strata.models import ScreenElement
 from strata.testing import run_voice_test_suite
 
@@ -64,6 +65,28 @@ class UpdateKeyRequest(BaseModel):
     reset_cooldown: bool = False
 
 
+class CustomProviderCreateRequest(BaseModel):
+    name: str
+    base_url: str
+    default_model: str
+    api_format: Literal["openai_compatible", "anthropic_compatible"] = "openai_compatible"
+    requires_api_key: bool = True
+    api_keys: str = ""
+    extra_headers: dict[str, str] = Field(default_factory=dict)
+    id: str | None = None
+    set_active: bool = False
+
+
+class CustomProviderUpdateRequest(BaseModel):
+    name: str | None = None
+    base_url: str | None = None
+    default_model: str | None = None
+    api_format: Literal["openai_compatible", "anthropic_compatible"] | None = None
+    requires_api_key: bool | None = None
+    extra_headers: dict[str, str] | None = None
+    enabled: bool | None = None
+
+
 def create_app(data_dir: Path | None = None, headless: bool | None = None) -> FastAPI:
     app = FastAPI(title="Strata", version="0.1.0")
     agent = StrataAgent(data_dir=data_dir, headless=headless)
@@ -89,6 +112,7 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
         return {
             "config": agent.config.masked_dict(),
             "providers": agent.providers.detect_providers(),
+            "custom_providers": [cp.model_dump() for cp in agent.config.custom_providers],
             "key_pools": agent.key_pool.list_pools(),
             "voice_session": agent.voice.get_session_descriptor(),
             "safety": agent.desktop.safety.status_dict(),
@@ -121,6 +145,7 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
         return {
             "config": updated.masked_dict(),
             "providers": agent.providers.detect_providers(),
+            "custom_providers": [cp.model_dump() for cp in updated.custom_providers],
             "voice_session": agent.voice.get_session_descriptor(),
         }
 
@@ -193,6 +218,101 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
         for d in docs:
             agent.memory.save_research_doc(d)
         return {"docs": [d.model_dump() for d in docs]}
+
+    # --- Custom Providers ---
+
+    @app.get("/api/custom-providers")
+    async def list_custom_providers() -> dict[str, Any]:
+        return {
+            "custom_providers": [cp.model_dump() for cp in agent.config.custom_providers],
+            "providers": agent.providers.detect_providers(),
+        }
+
+    @app.post("/api/custom-providers")
+    async def create_custom_provider(req: CustomProviderCreateRequest) -> dict[str, Any]:
+        if not req.name.strip() or not req.base_url.strip() or not req.default_model.strip():
+            raise HTTPException(status_code=400, detail="Name, base_url, and default_model are required.")
+        cp_id = slugify_provider_id(req.id or req.name)
+        if agent.config.get_custom_provider(cp_id) is not None:
+            raise HTTPException(status_code=409, detail=f"Custom provider '{cp_id}' already exists.")
+
+        cp = CustomProvider(
+            id=cp_id,
+            name=req.name.strip(),
+            base_url=req.base_url.strip().rstrip("/"),
+            api_format=req.api_format,
+            default_model=req.default_model.strip(),
+            requires_api_key=req.requires_api_key,
+            extra_headers=req.extra_headers,
+            enabled=True,
+        )
+        agent.config.custom_providers.append(cp)
+        agent.config.key_pools.setdefault(cp.pool_key, [])
+
+        if req.api_keys.strip():
+            agent.key_pool.add_keys(cp.pool_key, req.api_keys.strip(), label=cp.name)
+
+        if req.set_active:
+            agent.config.active_provider = cp.provider_spec
+
+        save_config(agent.config, agent.data_dir)
+        return {
+            "provider": cp.model_dump(),
+            "custom_providers": [c.model_dump() for c in agent.config.custom_providers],
+            "providers": agent.providers.detect_providers(),
+            "key_pools": agent.key_pool.list_pools(),
+        }
+
+    @app.patch("/api/custom-providers/{provider_id}")
+    async def update_custom_provider(provider_id: str, req: CustomProviderUpdateRequest) -> dict[str, Any]:
+        cp = agent.config.get_custom_provider(provider_id)
+        if cp is None:
+            raise HTTPException(status_code=404, detail="Custom provider not found")
+        if req.name is not None and req.name.strip():
+            cp.name = req.name.strip()
+        if req.base_url is not None and req.base_url.strip():
+            cp.base_url = req.base_url.strip().rstrip("/")
+        if req.default_model is not None and req.default_model.strip():
+            cp.default_model = req.default_model.strip()
+        if req.api_format is not None:
+            cp.api_format = req.api_format
+        if req.requires_api_key is not None:
+            cp.requires_api_key = req.requires_api_key
+        if req.extra_headers is not None:
+            cp.extra_headers = req.extra_headers
+        if req.enabled is not None:
+            cp.enabled = req.enabled
+
+        save_config(agent.config, agent.data_dir)
+        return {
+            "provider": cp.model_dump(),
+            "custom_providers": [c.model_dump() for c in agent.config.custom_providers],
+            "providers": agent.providers.detect_providers(),
+        }
+
+    @app.delete("/api/custom-providers/{provider_id}")
+    async def delete_custom_provider(provider_id: str) -> dict[str, Any]:
+        cp = agent.config.get_custom_provider(provider_id)
+        if cp is None:
+            raise HTTPException(status_code=404, detail="Custom provider not found")
+        agent.config.custom_providers = [c for c in agent.config.custom_providers if c.id != cp.id]
+        agent.config.key_pools.pop(cp.pool_key, None)
+        if agent.config.active_provider.startswith(f"custom:{cp.id}"):
+            agent.config.active_provider = "local:heuristic"
+        save_config(agent.config, agent.data_dir)
+        return {
+            "deleted": True,
+            "custom_providers": [c.model_dump() for c in agent.config.custom_providers],
+            "providers": agent.providers.detect_providers(),
+            "key_pools": agent.key_pool.list_pools(),
+        }
+
+    @app.post("/api/custom-providers/{provider_id}/test")
+    async def test_custom_provider(provider_id: str) -> dict[str, Any]:
+        try:
+            return await agent.providers.test_custom_provider(provider_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
 
     # --- Multi-Key Pool Management ---
 

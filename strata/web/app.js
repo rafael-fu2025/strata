@@ -75,6 +75,27 @@ function setInspectorOpen(open) {
   $("#inspectorDrawer").classList.toggle("open", open);
 }
 
+const CUSTOM_PROVIDER_PRESETS = {
+  blank: { name: "", base_url: "", default_model: "", api_format: "openai_compatible", requires_api_key: true },
+  groq: { name: "Groq", base_url: "https://api.groq.com/openai/v1", default_model: "llama-3.3-70b-versatile", api_format: "openai_compatible", requires_api_key: true },
+  deepseek: { name: "DeepSeek", base_url: "https://api.deepseek.com/v1", default_model: "deepseek-chat", api_format: "openai_compatible", requires_api_key: true },
+  together: { name: "Together AI", base_url: "https://api.together.xyz/v1", default_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", api_format: "openai_compatible", requires_api_key: true },
+  fireworks: { name: "Fireworks AI", base_url: "https://api.fireworks.ai/inference/v1", default_model: "accounts/fireworks/models/llama-v3p3-70b-instruct", api_format: "openai_compatible", requires_api_key: true },
+  cerebras: { name: "Cerebras", base_url: "https://api.cerebras.ai/v1", default_model: "llama-3.3-70b", api_format: "openai_compatible", requires_api_key: true },
+  mistral: { name: "Mistral", base_url: "https://api.mistral.ai/v1", default_model: "mistral-large-latest", api_format: "openai_compatible", requires_api_key: true },
+  lmstudio: { name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", default_model: "local-model", api_format: "openai_compatible", requires_api_key: false },
+  vllm: { name: "vLLM / llama.cpp", base_url: "http://127.0.0.1:8000/v1", default_model: "local-model", api_format: "openai_compatible", requires_api_key: false },
+};
+
+const BUILTIN_KEY_PROVIDERS = [
+  { value: "gemini", label: "Google Gemini", meta: "Decision 2 / Studio" },
+  { value: "fish", label: "Fish Audio", meta: "Live 3 Voice" },
+  { value: "firecrawl", label: "Firecrawl", meta: "Research" },
+  { value: "openai", label: "OpenAI", meta: "Chat / API" },
+  { value: "anthropic", label: "Anthropic", meta: "Claude API" },
+  { value: "openrouter", label: "OpenRouter", meta: "Multi-model" },
+];
+
 function initCustomSelects() {
   const { StrataSelect } = window.StrataUI;
   state.selects.provider = new StrataSelect($("#cfgProviderMount"));
@@ -101,14 +122,36 @@ function initCustomSelects() {
   ]);
 
   state.selects.keyProvider = new StrataSelect($("#keyProviderMount"));
-  state.selects.keyProvider.setOptions([
-    { value: "gemini", label: "Google Gemini", meta: "Decision 2 / Studio" },
-    { value: "fish", label: "Fish Audio", meta: "Live 3 Voice" },
-    { value: "firecrawl", label: "Firecrawl", meta: "Research" },
-    { value: "openai", label: "OpenAI", meta: "Chat / API" },
-    { value: "anthropic", label: "Anthropic", meta: "Claude API" },
-    { value: "openrouter", label: "OpenRouter", meta: "Multi-model" },
-  ], "gemini");
+  state.selects.keyProvider.setOptions(BUILTIN_KEY_PROVIDERS, "gemini");
+
+  state.selects.cpFormat = new StrataSelect($("#cpFormatMount"));
+  state.selects.cpFormat.setOptions([
+    { value: "openai_compatible", label: "OpenAI-Compatible", meta: "/chat/completions" },
+    { value: "anthropic_compatible", label: "Anthropic-Compatible", meta: "/v1/messages" },
+  ], "openai_compatible");
+
+  state.selects.cpPreset = new StrataSelect($("#cpPresetMount"), {
+    onChange: (val) => {
+      const p = CUSTOM_PROVIDER_PRESETS[val];
+      if (!p) return;
+      $("#cpNameInput").value = p.name;
+      $("#cpBaseUrlInput").value = p.base_url;
+      $("#cpModelInput").value = p.default_model;
+      state.selects.cpFormat.setValue(p.api_format, true);
+      $("#cpRequiresKey").checked = p.requires_api_key;
+    },
+  });
+  state.selects.cpPreset.setOptions([
+    { value: "blank", label: "Custom Endpoint", meta: "manual" },
+    { value: "groq", label: "Groq", meta: "fast cloud" },
+    { value: "deepseek", label: "DeepSeek", meta: "cloud" },
+    { value: "together", label: "Together AI", meta: "cloud" },
+    { value: "fireworks", label: "Fireworks AI", meta: "cloud" },
+    { value: "cerebras", label: "Cerebras", meta: "fast cloud" },
+    { value: "mistral", label: "Mistral", meta: "cloud" },
+    { value: "lmstudio", label: "LM Studio", meta: "local · no key" },
+    { value: "vllm", label: "vLLM / llama.cpp", meta: "local · no key" },
+  ], "blank");
 }
 
 function renderState(data) {
@@ -271,12 +314,109 @@ function renderState(data) {
   state.selects.decision.setValue(cfg.decision_backend, true);
   state.selects.voice.setValue(cfg.voice_provider, true);
   state.selects.rotation.setValue(cfg.key_rotation_strategy || "round_robin", true);
+  const customList = data.custom_providers || cfg.custom_providers || [];
+  const currentKeyProv = state.selects.keyProvider.getValue() || "gemini";
+  const keyProvOptions = [
+    ...BUILTIN_KEY_PROVIDERS,
+    ...customList.map((cp) => ({
+      value: `custom:${cp.id}`,
+      label: cp.name,
+      meta: "custom",
+    })),
+  ];
+  const validKeyProv = keyProvOptions.some((o) => o.value === currentKeyProv) ? currentKeyProv : "gemini";
+  state.selects.keyProvider.setOptions(keyProvOptions, validKeyProv);
+  renderCustomProviders(customList, data.key_pools || cfg.key_pools || {}, cfg.active_provider);
   renderKeyPools(data.key_pools || cfg.key_pools || {});
 
   $("#keyOllama").value = cfg.secrets.ollama_base_url || "http://127.0.0.1:11434";
   $("#privacyWindows").value = (cfg.privacy_excluded_windows || []).join("\n");
 }
 
+
+function renderCustomProviders(list, pools, activeProvider) {
+  const el = $("#customProviderList");
+  if (!el) return;
+  if (!list.length) {
+    el.innerHTML = `<p class="empty-note">No custom providers added yet. Pick a preset above or enter any OpenAI/Anthropic-compatible endpoint.</p>`;
+    return;
+  }
+  el.innerHTML = list
+    .map((cp, i) => {
+      const poolKey = `custom:${cp.id}`;
+      const keyCount = (pools[poolKey] || []).filter((k) => k.enabled).length;
+      const spec = `custom:${cp.id}:${cp.default_model}`;
+      const isActive = activeProvider === spec;
+      const ready = cp.enabled && (!cp.requires_api_key || keyCount > 0);
+      const statusCls = !cp.enabled ? "disabled" : (ready ? "active" : "cooldown");
+      const keySummary = cp.requires_api_key ? `${keyCount} key(s)` : "no key needed";
+      return `
+      <div class="list-row">
+        <div>
+          <div class="list-row-title">
+            <span class="key-status-dot ${statusCls}"></span>
+            ${escapeHtml(cp.name)} · <span class="num">${escapeHtml(cp.default_model)}</span>${isActive ? ' <span class="num status-ok">ACTIVE</span>' : ""}
+          </div>
+          <div class="list-row-sub">
+            ${escapeHtml(cp.api_format === "anthropic_compatible" ? "Anthropic-compat" : "OpenAI-compat")} · ${escapeHtml(cp.base_url)} · ${keySummary}
+          </div>
+        </div>
+        <button class="btn-kebab" data-cp-menu="${i}" data-tip="Provider actions" aria-haspopup="menu">···</button>
+      </div>`;
+    })
+    .join("");
+
+  el.querySelectorAll("[data-cp-menu]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cp = list[Number(btn.dataset.cpMenu)];
+      const spec = `custom:${cp.id}:${cp.default_model}`;
+      window.StrataUI.openMenu(btn, [
+        {
+          label: "Set as active provider",
+          onSelect: async () => {
+            await api("/api/config", { method: "PATCH", body: JSON.stringify({ active_provider: spec }) });
+            showToast(`Active provider: ${cp.name}`);
+            await refreshState();
+          },
+        },
+        {
+          label: "Test connection",
+          onSelect: async () => {
+            showToast(`Testing ${cp.name}...`);
+            const res = await api(`/api/custom-providers/${cp.id}/test`, { method: "POST" });
+            if (res.ok) {
+              showToast(`${cp.name} OK (${res.latency_ms}ms)`);
+            } else {
+              showToast(`${cp.name} failed: ${res.error}`, true);
+            }
+          },
+        },
+        {
+          label: cp.enabled ? "Disable provider" : "Enable provider",
+          onSelect: async () => {
+            await api(`/api/custom-providers/${cp.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ enabled: !cp.enabled }),
+            });
+            showToast(cp.enabled ? `${cp.name} disabled` : `${cp.name} enabled`);
+            await refreshState();
+          },
+        },
+        { divider: true },
+        {
+          label: "Remove provider",
+          danger: true,
+          onSelect: async () => {
+            await api(`/api/custom-providers/${cp.id}`, { method: "DELETE" });
+            showToast(`${cp.name} removed`);
+            await refreshState();
+          },
+        },
+      ]);
+    });
+  });
+}
 
 function renderKeyPools(pools) {
   const el = $("#keyPoolList");
@@ -776,6 +916,41 @@ $("#configForm").addEventListener("submit", async (e) => {
   await api("/api/config", { method: "PATCH", body: JSON.stringify(patch) });
   showToast("Routing saved");
   await refreshState();
+});
+
+$("#customProviderForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#cpNameInput").value.trim();
+  const base_url = $("#cpBaseUrlInput").value.trim();
+  const default_model = $("#cpModelInput").value.trim();
+  const api_format = state.selects.cpFormat.getValue();
+  const requires_api_key = $("#cpRequiresKey").checked;
+  const set_active = $("#cpSetActive").checked;
+  const api_keys = $("#cpKeysInput").value.trim();
+  if (!name || !base_url || !default_model) return;
+  try {
+    await api("/api/custom-providers", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        base_url,
+        default_model,
+        api_format,
+        requires_api_key,
+        api_keys,
+        set_active,
+      }),
+    });
+    $("#cpNameInput").value = "";
+    $("#cpBaseUrlInput").value = "";
+    $("#cpModelInput").value = "";
+    $("#cpKeysInput").value = "";
+    state.selects.cpPreset.setValue("blank", true);
+    showToast(`Added custom provider "${name}"`);
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, true);
+  }
 });
 
 $("#keyPoolForm").addEventListener("submit", async (e) => {

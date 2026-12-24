@@ -992,3 +992,24 @@ input[type="range"]::-moz-range-thumb:hover { background: var(--accent); }
 .key-status-dot.active { background: var(--ok); }
 .key-status-dot.cooldown { background: var(--accent); }
 .key-status-dot.disabled { background: var(--danger); }
+
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-5);
+  align-items: center;
+}
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--t-sm);
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.check-label input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+}
