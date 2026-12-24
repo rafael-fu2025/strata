@@ -8,10 +8,29 @@ const state = {
   recognition: null,
   listening: false,
   lastEscTs: 0,
+  busy: false,
 };
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function showToast(message, isError = false) {
+  const region = $("#toastRegion");
+  const el = document.createElement("div");
+  el.className = `toast${isError ? " error" : ""}`;
+  el.textContent = message;
+  region.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 220);
+  }, 3200);
+}
+
+function setBusy(flag) {
+  state.busy = flag;
+  $("#barProgress").classList.toggle("active", flag);
+  $("#runBtn").disabled = flag;
+}
 
 async function api(path, opts = {}) {
   const resp = await fetch(path, {
@@ -33,29 +52,57 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function positionNavIndicator() {
+  const active = $(".nav-tab.active");
+  const indicator = $("#navIndicator");
+  if (!active || !indicator) return;
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+}
+
 function switchTab(name) {
-  $$(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".nav-tab").forEach((b) => {
+    const isActive = b.dataset.tab === name;
+    b.classList.toggle("active", isActive);
+    b.setAttribute("aria-selected", String(isActive));
+  });
   $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+  positionNavIndicator();
+}
+
+function setInspectorOpen(open) {
+  $("#inspectorDrawer").classList.toggle("open", open);
 }
 
 function renderState(data) {
   state.data = data;
   const cfg = data.config;
 
-  $("#barModeLabel").textContent = data.safety.hard_stopped
-    ? "STOPPED"
-    : data.safety.paused
-    ? "PAUSED"
-    : cfg.mode.toUpperCase();
+  // Connection + safety live dot
+  const dot = $("#wsDot");
+  dot.classList.remove("connected", "paused", "stopped");
+  if (data.safety.hard_stopped) {
+    dot.classList.add("stopped");
+  } else if (data.safety.paused) {
+    dot.classList.add("paused");
+  } else if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    dot.classList.add("connected");
+  }
   $("#resumeBtn").classList.toggle("hidden", !data.safety.paused && !data.safety.hard_stopped);
-  $("#activeProviderReadout").textContent = cfg.active_provider;
-  $("#decisionBackendReadout").textContent = cfg.decision_backend;
+
+  // Segmented Safe / YOLO switch
+  const sw = $("#modeSwitch");
+  sw.classList.toggle("yolo", cfg.mode === "yolo");
+  $$(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === cfg.mode));
 
   // Chat history
   const stream = $("#chatStream");
   stream.innerHTML = "";
-  (data.history || []).forEach((m) => appendMessage(m.role, m.content, m.route || ""));
-  stream.scrollTop = stream.scrollHeight;
+  if (!(data.history || []).length) {
+    stream.innerHTML = `<p class="empty-note">Type a command above or press / to start. Try "scroll down", "generate an infographic in Studio", or "save a reminder".</p>`;
+  } else {
+    (data.history || []).forEach((m) => appendMessage(m.role, m.content, m.route || ""));
+  }
 
   // Workflows
   const wfEl = $("#workflowsList");
@@ -68,11 +115,11 @@ function renderState(data) {
       <div class="list-row">
         <div>
           <div class="list-row-title">${escapeHtml(w.name)}</div>
-          <div class="list-row-sub">${escapeHtml(w.description)} · used ${w.use_count}×</div>
+          <div class="list-row-sub">${escapeHtml(w.description)} · ${w.use_count}×</div>
         </div>
         <div class="row-actions">
-          <button onclick="runCommand('run ${escapeHtml(w.name)}')">Replay</button>
-          <button onclick="deleteWorkflow('${w.id}')">Delete</button>
+          <button class="btn-quiet" onclick="runCommand('run ${escapeHtml(w.name)}')">Replay</button>
+          <button class="btn-quiet" onclick="deleteWorkflow('${w.id}')">Delete</button>
         </div>
       </div>`
       )
@@ -92,7 +139,7 @@ function renderState(data) {
           <div class="list-row-title">${escapeHtml(m.content)}</div>
           <div class="list-row-sub">${escapeHtml(m.category)}${m.due_at ? ` · ${escapeHtml(m.due_at)}` : ""}</div>
         </div>
-        <button onclick="deleteMemory('${m.id}')">Delete</button>
+        <button class="btn-quiet" onclick="deleteMemory('${m.id}')">Delete</button>
       </div>`
       )
       .join("");
@@ -101,7 +148,7 @@ function renderState(data) {
   // Research
   const resEl = $("#researchList");
   if (!data.research.length) {
-    resEl.innerHTML = `<p class="empty-note">No research documents pulled yet.</p>`;
+    resEl.innerHTML = `<p class="empty-note">Pulled Firecrawl pages appear here without cookie banners.</p>`;
   } else {
     resEl.innerHTML = data.research
       .map(
@@ -109,7 +156,7 @@ function renderState(data) {
       <article class="research-doc">
         <h3>${escapeHtml(r.title)}</h3>
         <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a>
-        <span class="mono-dim"> · ${escapeHtml(r.source)}</span>
+        <span class="num"> · ${escapeHtml(r.source)}</span>
         <pre class="research-md">${escapeHtml(r.markdown)}</pre>
       </article>`
       )
@@ -126,7 +173,7 @@ function renderState(data) {
   sel.innerHTML = data.providers
     .map(
       (p) =>
-        `<option value="${escapeHtml(p.id)}" ${p.id === cfg.active_provider ? "selected" : ""}>${escapeHtml(p.label)} [${p.available ? "READY" : "UNSET"}]</option>`
+        `<option value="${escapeHtml(p.id)}" ${p.id === cfg.active_provider ? "selected" : ""}>${escapeHtml(p.label)} (${p.available ? "ready" : "unset"})</option>`
     )
     .join("");
   $("#cfgDecision").value = cfg.decision_backend;
@@ -137,45 +184,82 @@ function renderState(data) {
 
 function appendMessage(role, content, route = "") {
   const stream = $("#chatStream");
+  const empty = stream.querySelector(".empty-note");
+  if (empty) empty.remove();
   const row = document.createElement("div");
   row.className = `msg-row ${role}`;
   row.innerHTML = `
     <div class="msg-meta">
-      <strong>${role === "user" ? "You" : "Strata"}</strong>
-      <span>${escapeHtml(route)}</span>
+      <span class="msg-speaker">${role === "user" ? "You" : "Strata"}</span>
+      <span class="num">${escapeHtml(route)}</span>
     </div>
     <div class="msg-body">${escapeHtml(content)}</div>
   `;
   stream.appendChild(row);
-  stream.scrollTop = stream.scrollHeight;
+  row.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
 function renderTelemetry(turnResult) {
   const stepWithDecision = (turnResult.steps || []).find((s) => s.decision);
   if (!stepWithDecision) return;
   const d = stepWithDecision.decision;
-  const riskClass = d.destructive_or_spend_prob >= 0.45 ? "status-warn" : "status-ok";
-  const injClass = d.prompt_injection_prob >= 0.5 ? "status-fail" : "status-ok";
+  setInspectorOpen(true);
+
+  const riskPct = Math.round(d.destructive_or_spend_prob * 100);
+  const injPct = Math.round(d.prompt_injection_prob * 100);
+  const prevPct = Math.round(d.prev_step_succeeded_prob * 100);
+  const clarityPct = Math.round((d.target_clarity_score / 3) * 100);
+
   $("#telemetryView").innerHTML = `
-    <table class="telemetry-table">
-      <thead><tr><th>Question</th><th>Score / Result</th></tr></thead>
-      <tbody>
-        <tr><td>Backend / Latency</td><td>${escapeHtml(d.backend)} · ${d.latency_ms} ms</td></tr>
-        <tr><td>1. Target Element</td><td>${escapeHtml(d.selected_element_label || "none")}</td></tr>
-        <tr><td>2. Destructive / Spend</td><td class="${riskClass}">${(d.destructive_or_spend_prob * 100).toFixed(1)}%</td></tr>
-        <tr><td>3. Prompt Injection</td><td class="${injClass}">${(d.prompt_injection_prob * 100).toFixed(1)}%</td></tr>
-        <tr><td>4. Prev Step Succeeded</td><td>${(d.prev_step_succeeded_prob * 100).toFixed(1)}%</td></tr>
-        <tr><td>5. Target Clarity</td><td>${d.target_clarity_score} / 3</td></tr>
-        <tr><td>Gate Verdict</td><td class="${d.approved ? "status-ok" : "status-fail"}">${d.approved ? "APPROVED" : escapeHtml(d.block_reason || "BLOCKED")}</td></tr>
-      </tbody>
-    </table>
+    <div class="metric-row">
+      <div class="metric-top"><span>Backend</span><span class="num">${escapeHtml(d.backend)} · ${d.latency_ms}ms</span></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>1. Target Element</span><span class="num">${escapeHtml(d.selected_element_label || "none")}</span></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>2. Destructive / Spend</span><span class="num ${riskPct >= 45 ? "status-warn" : "status-ok"}">${riskPct}%</span></div>
+      <div class="meter-track"><div class="meter-fill ${riskPct >= 45 ? "warn" : ""}" style="width:${riskPct}%"></div></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>3. Prompt Injection</span><span class="num ${injPct >= 50 ? "status-fail" : "status-ok"}">${injPct}%</span></div>
+      <div class="meter-track"><div class="meter-fill ${injPct >= 50 ? "danger" : ""}" style="width:${injPct}%"></div></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>4. Previous Step OK</span><span class="num">${prevPct}%</span></div>
+      <div class="meter-track"><div class="meter-fill" style="width:${prevPct}%"></div></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>5. Target Clarity</span><span class="num">${d.target_clarity_score} / 3</span></div>
+      <div class="meter-track"><div class="meter-fill" style="width:${clarityPct}%"></div></div>
+    </div>
+    <div class="metric-row">
+      <div class="metric-top"><span>Gate Verdict</span><span class="num ${d.approved ? "status-ok" : "status-fail"}">${d.approved ? "APPROVED" : "HELD"}</span></div>
+      ${d.block_reason ? `<div class="muted-copy">${escapeHtml(d.block_reason)}</div>` : ""}
+    </div>
   `;
 }
 
 function renderStudioAsset(asset) {
   state.activeStudioId = asset.id;
-  $("#studioProviderLabel").textContent = asset.provider;
-  $("#studioStage").innerHTML = `<img src="/api/studio/${asset.id}/image?t=${Date.now()}" alt="${escapeHtml(asset.prompt)}" />`;
+  $("#studioProviderLabel").textContent = `Provider: ${asset.provider}`;
+  const stage = $("#studioStage");
+  const nextSrc = `/api/studio/${asset.id}/image?t=${Date.now()}`;
+  const existingImg = stage.querySelector("img");
+
+  if (existingImg) {
+    // Preload next lossless Pillow render before swapping to avoid flicker
+    const pre = new Image();
+    pre.onload = () => {
+      existingImg.style.filter = "none";
+      existingImg.src = nextSrc;
+      existingImg.alt = asset.prompt;
+    };
+    pre.src = nextSrc;
+  } else {
+    stage.innerHTML = `<img src="${nextSrc}" alt="${escapeHtml(asset.prompt)}" />`;
+  }
+
   const adj = asset.adjustments || {};
   ["warmth", "exposure", "contrast", "saturation", "sharpness"].forEach((k) => {
     const val = Number(adj[k] || 0);
@@ -186,44 +270,63 @@ function renderStudioAsset(asset) {
   });
 }
 
+function applyLiveStudioPreview() {
+  const img = $("#studioStage img");
+  if (!img) return;
+  const val = (k) => parseFloat(document.querySelector(`input[data-adj="${k}"]`)?.value || "0");
+  const w = val("warmth");
+  const e = val("exposure");
+  const c = val("contrast");
+  const s = val("saturation");
+  img.style.filter = `brightness(${1 + e * 0.45}) contrast(${1 + c * 0.45}) saturate(${1 + s * 0.55}) sepia(${Math.max(0, w * 0.35)}) hue-rotate(${w < 0 ? w * 18 : 0}deg)`;
+}
+
 async function runCommand(text, isVoice = false) {
   const cleaned = text.trim();
-  if (!cleaned) return;
+  if (!cleaned || state.busy) return;
+  switchTab("control");
   appendMessage("user", cleaned, isVoice ? "voice" : "text");
-  const res = await api("/api/turn", {
-    method: "POST",
-    body: JSON.stringify({ input: cleaned, is_voice: isVoice }),
-  });
-  appendMessage("assistant", res.reply, `${res.route} · ${res.latency_ms}ms`);
-  renderTelemetry(res);
+  setBusy(true);
+  try {
+    const res = await api("/api/turn", {
+      method: "POST",
+      body: JSON.stringify({ input: cleaned, is_voice: isVoice }),
+    });
+    appendMessage("assistant", res.reply, `${res.route} · ${res.latency_ms}ms`);
+    renderTelemetry(res);
 
-  if (res.studio_asset) {
-    renderStudioAsset(res.studio_asset);
-  }
-  if (res.awaiting_confirmation && res.confirmation_token) {
-    state.pendingToken = res.confirmation_token;
-    $("#confirmMessage").textContent = res.reply;
-    $("#confirmBanner").classList.remove("hidden");
-  } else {
-    $("#confirmBanner").classList.add("hidden");
-  }
+    if (res.studio_asset) renderStudioAsset(res.studio_asset);
+    if (res.awaiting_confirmation && res.confirmation_token) {
+      state.pendingToken = res.confirmation_token;
+      $("#confirmMessage").textContent = res.reply;
+      $("#confirmBanner").classList.remove("hidden");
+    } else {
+      $("#confirmBanner").classList.add("hidden");
+    }
 
-  if (isVoice && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance(res.reply));
+    if (isVoice && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(res.reply));
+    }
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    setBusy(false);
   }
-  await refreshState();
 }
 
 window.runCommand = runCommand;
 
 window.deleteWorkflow = async (id) => {
   await api(`/api/workflows/${id}`, { method: "DELETE" });
+  showToast("Workflow deleted");
   await refreshState();
 };
 
 window.deleteMemory = async (id) => {
   await api(`/api/memories/${id}`, { method: "DELETE" });
+  showToast("Memory deleted");
   await refreshState();
 };
 
@@ -236,9 +339,11 @@ function connectWs() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/ws`);
   state.ws = ws;
-  ws.onopen = () => { $("#wsIndicator").textContent = "WS: live"; };
+  ws.onopen = () => {
+    $("#wsDot").classList.add("connected");
+  };
   ws.onclose = () => {
-    $("#wsIndicator").textContent = "WS: reconnecting";
+    $("#wsDot").classList.remove("connected");
     setTimeout(connectWs, 2500);
   };
   ws.onmessage = (ev) => {
@@ -253,14 +358,14 @@ function connectWs() {
 function toggleVoice() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    alert("Browser Web Speech API unavailable. Configure Fish Audio Live 3 or Gemini Live in Providers.");
+    showToast("Browser Web Speech unavailable — configure Fish Live 3 or Gemini Live in Providers.", true);
     return;
   }
   if (state.listening && state.recognition) {
     state.recognition.stop();
     state.listening = false;
     $("#voiceBtn").classList.remove("listening");
-    $("#voiceBtn").textContent = "Mic";
+    $("#voiceBtnLabel").textContent = "Voice";
     return;
   }
   const rec = new SpeechRecognition();
@@ -270,10 +375,9 @@ function toggleVoice() {
   rec.onstart = () => {
     state.listening = true;
     $("#voiceBtn").classList.add("listening");
-    $("#voiceBtn").textContent = "Listening";
+    $("#voiceBtnLabel").textContent = "Listening";
   };
   rec.onresult = (ev) => {
-    // Full-duplex barge-in: cancel ongoing speech the instant user speaks
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     const transcript = ev.results[ev.results.length - 1][0].transcript;
     runCommand(transcript, true);
@@ -281,15 +385,22 @@ function toggleVoice() {
   rec.onend = () => {
     state.listening = false;
     $("#voiceBtn").classList.remove("listening");
-    $("#voiceBtn").textContent = "Mic";
+    $("#voiceBtnLabel").textContent = "Voice";
   };
   state.recognition = rec;
   rec.start();
 }
 
-// Event bindings
+// Navigation & Inspector
 $$(".nav-tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+window.addEventListener("resize", positionNavIndicator);
+$("#inspectorToggleBtn").addEventListener("click", () => {
+  switchTab("control");
+  $("#inspectorDrawer").classList.toggle("open");
+});
+$("#inspectorCloseBtn").addEventListener("click", () => setInspectorOpen(false));
 
+// Command Bar
 $("#commandForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const inp = $("#commandInput");
@@ -300,20 +411,26 @@ $("#commandForm").addEventListener("submit", async (e) => {
 
 $("#voiceBtn").addEventListener("click", toggleVoice);
 
-$("#modeToggleBtn").addEventListener("click", async () => {
-  const next = state.data?.config?.mode === "safety" ? "yolo" : "safety";
-  await api("/api/config", { method: "PATCH", body: JSON.stringify({ mode: next }) });
-  await refreshState();
+// Mechanical Safe / YOLO toggle
+$$(".seg-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const mode = btn.dataset.mode;
+    await api("/api/config", { method: "PATCH", body: JSON.stringify({ mode }) });
+    showToast(`Mode switched to ${mode.toUpperCase()}`);
+    await refreshState();
+  });
 });
 
 $("#stopBtn").addEventListener("click", async () => {
   await api("/api/safety/escape", { method: "POST" });
   await api("/api/safety/escape", { method: "POST" });
+  showToast("Hard-stopped all execution", true);
   await refreshState();
 });
 
 $("#resumeBtn").addEventListener("click", async () => {
   await api("/api/safety/resume", { method: "POST" });
+  showToast("Execution resumed");
   await refreshState();
 });
 
@@ -337,39 +454,61 @@ $("#confirmDenyBtn").addEventListener("click", async () => {
   });
   state.pendingToken = null;
   $("#confirmBanner").classList.add("hidden");
+  showToast("Action cancelled");
 });
 
-// Global double-Escape keyboard shortcut
+// Keyboard shortcuts: '/' focuses command bar, Esc x2 hard stops, Alt+1..6 switches tabs
 window.addEventListener("keydown", async (e) => {
+  if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+    e.preventDefault();
+    $("#commandInput").focus();
+    return;
+  }
+  if (e.altKey && e.key >= "1" && e.key <= "6") {
+    const tabs = ["control", "studio", "research", "workflows", "providers", "voicelab"];
+    switchTab(tabs[Number(e.key) - 1]);
+    return;
+  }
   if (e.key === "Escape") {
     const now = Date.now();
     if (now - state.lastEscTs < 600) {
       await api("/api/safety/escape", { method: "POST" });
       await api("/api/safety/escape", { method: "POST" });
+      showToast("Hard-stopped (Esc ×2)", true);
       await refreshState();
     }
     state.lastEscTs = now;
   }
 });
 
-// Studio controls
+// Studio controls (instant CSS preview during drag + lossless Pillow commit on release)
 $("#studioGenForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("#studioPromptInput").value.trim();
   if (!prompt) return;
-  const asset = await api("/api/studio/generate", {
-    method: "POST",
-    body: JSON.stringify({ prompt }),
-  });
-  renderStudioAsset(asset);
+  setBusy(true);
+  try {
+    const asset = await api("/api/studio/generate", {
+      method: "POST",
+      body: JSON.stringify({ prompt }),
+    });
+    renderStudioAsset(asset);
+    showToast("Studio image generated");
+  } finally {
+    setBusy(false);
+  }
 });
 
 $$("#studioSliders input[type='range']").forEach((slider) => {
+  slider.addEventListener("input", () => {
+    const key = slider.dataset.adj;
+    $(`#val-${key}`).textContent = parseFloat(slider.value).toFixed(2);
+    applyLiveStudioPreview();
+  });
   slider.addEventListener("change", async () => {
     if (!state.activeStudioId) return;
     const key = slider.dataset.adj;
     const val = parseFloat(slider.value);
-    $(`#val-${key}`).textContent = val.toFixed(2);
     const asset = await api(`/api/studio/${state.activeStudioId}/adjust`, {
       method: "POST",
       body: JSON.stringify({ [key]: val }),
@@ -385,6 +524,7 @@ $("#studioResetBtn").addEventListener("click", async () => {
     body: JSON.stringify({ warmth: 0, exposure: 0, contrast: 0, saturation: 0, sharpness: 0 }),
   });
   renderStudioAsset(asset);
+  showToast("Studio adjustments reset");
 });
 
 // Research form
@@ -392,9 +532,15 @@ $("#researchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const raw = $("#researchQueryInput").value.trim();
   if (!raw) return;
-  const body = /^https?:\/\//i.test(raw) ? { query: raw, url: raw } : { query: raw };
-  await api("/api/research", { method: "POST", body: JSON.stringify(body) });
-  await refreshState();
+  setBusy(true);
+  try {
+    const body = /^https?:\/\//i.test(raw) ? { query: raw, url: raw } : { query: raw };
+    await api("/api/research", { method: "POST", body: JSON.stringify(body) });
+    await refreshState();
+    showToast("Research pulled");
+  } finally {
+    setBusy(false);
+  }
 });
 
 // Config form
@@ -414,6 +560,7 @@ $("#configForm").addEventListener("submit", async (e) => {
     },
   };
   await api("/api/config", { method: "PATCH", body: JSON.stringify(patch) });
+  showToast("Configuration saved");
   await refreshState();
 });
 
@@ -423,6 +570,7 @@ $("#voiceCloneForm").addEventListener("submit", async (e) => {
   const voice_id = $("#cloneId").value.trim();
   if (!name || !voice_id) return;
   await api("/api/voice/clone", { method: "POST", body: JSON.stringify({ name, voice_id }) });
+  showToast(`Cloned voice "${name}" activated`);
   await refreshState();
 });
 
@@ -430,39 +578,45 @@ $("#privacyForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const lines = $("#privacyWindows").value.split("\n").map((s) => s.trim()).filter(Boolean);
   await api("/api/config", { method: "PATCH", body: JSON.stringify({ privacy_excluded_windows: lines }) });
+  showToast("Privacy Shield updated");
   await refreshState();
 });
 
 // Autonomous Voice Lab
 $("#runVoiceLabBtn").addEventListener("click", async () => {
   const out = $("#voiceLabOutput");
-  out.innerHTML = `<p class="empty-note">Running autonomous voice test scenarios...</p>`;
-  const report = await api("/api/voice-lab/run", { method: "POST" });
-  out.innerHTML = `
-    <div class="list-row">
-      <div class="list-row-title">Result: ${report.turns_passed} / ${report.turns_total} turns passed</div>
-      <span class="${report.passed ? "status-ok" : "status-fail"} mono-dim">${report.passed ? "ALL PASS" : "ISSUES FOUND"}</span>
-    </div>
-    ${report.scenarios
-      .map(
-        (sc) => `
+  out.innerHTML = `<p class="empty-note">Running autonomous voice scenarios...</p>`;
+  setBusy(true);
+  try {
+    const report = await api("/api/voice-lab/run", { method: "POST" });
+    out.innerHTML = `
       <div class="list-row">
-        <div>
-          <div class="list-row-title">${escapeHtml(sc.title)}</div>
-          ${sc.turns
-            .map(
-              (t) =>
-                `<div class="list-row-sub">[${t.passed ? "PASS" : "FAIL"} · ${escapeHtml(t.route)} · ${t.latency_ms}ms] "${escapeHtml(t.utterance)}" → ${escapeHtml(t.reply)}</div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-      )
-      .join("")}
-  `;
-  await refreshState();
+        <div class="list-row-title">${report.turns_passed} / ${report.turns_total} turns passed</div>
+        <span class="num ${report.passed ? "status-ok" : "status-fail"}">${report.passed ? "ALL PASS" : "ISSUES FOUND"}</span>
+      </div>
+      ${report.scenarios
+        .map(
+          (sc) => `
+        <div class="list-row">
+          <div>
+            <div class="list-row-title">${escapeHtml(sc.title)}</div>
+            ${sc.turns
+              .map(
+                (t) =>
+                  `<div class="list-row-sub"><span class="num ${t.passed ? "status-ok" : "status-fail"}">[${t.passed ? "PASS" : "FAIL"} · ${escapeHtml(t.route)} · ${t.latency_ms}ms]</span> "${escapeHtml(t.utterance)}" → ${escapeHtml(t.reply)}</div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+        )
+        .join("")}
+    `;
+    await refreshState();
+  } finally {
+    setBusy(false);
+  }
 });
 
 // Boot
 connectWs();
-refreshState();
+refreshState().then(() => requestAnimationFrame(positionNavIndicator));

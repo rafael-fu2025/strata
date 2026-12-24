@@ -3,249 +3,269 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Strata — Desktop AI Agent</title>
+  <title>Strata</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Floating Strata Command Bar -->
-  <header class="floating-bar" id="floatingBar">
-    <div class="bar-brand">
-      <span class="brand-mark">STRATA</span>
-      <span class="brand-meta" id="barModeLabel">SAFETY</span>
+  <!-- Unified Command Bar -->
+  <header class="command-bar" id="commandBar">
+    <div class="brand-cluster" title="Local WebSocket status">
+      <span class="live-dot" id="wsDot" aria-label="Connection status"></span>
+      <span class="wordmark">STRATA</span>
     </div>
 
-    <form class="bar-form" id="commandForm">
-      <input
-        type="text"
-        id="commandInput"
-        placeholder="Command Strata — click, research, generate in Studio, or save a workflow..."
-        autocomplete="off"
-      />
-      <button type="button" class="btn-ghost" id="voiceBtn" title="Toggle real-time voice (full-duplex barge-in)">Mic</button>
-      <button type="submit" class="btn-primary">Run</button>
+    <form class="command-form" id="commandForm">
+      <div class="input-shell">
+        <input
+          type="text"
+          id="commandInput"
+          placeholder="Ask, click, research, generate in Studio, or save a workflow..."
+          autocomplete="off"
+          aria-label="Strata command input"
+        />
+        <kbd class="key-hint" aria-hidden="true">/</kbd>
+      </div>
+      <button type="button" class="btn-icon" id="voiceBtn" title="Toggle full-duplex voice (barge-in enabled)">
+        <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span id="voiceBtnLabel">Voice</span>
+      </button>
+      <button type="submit" class="btn-primary" id="runBtn">Run</button>
     </form>
 
     <div class="bar-controls">
-      <button type="button" class="btn-ghost" id="modeToggleBtn" title="Toggle Safety vs YOLO mode">Safety / YOLO</button>
-      <button type="button" class="btn-danger" id="stopBtn" title="Double-Escape hard stop">Esc ×2 Stop</button>
-      <button type="button" class="btn-ghost hidden" id="resumeBtn">Resume</button>
+      <!-- Single mechanical Safe / YOLO segmented control (no duplicate mode text) -->
+      <div class="segmented" id="modeSwitch" role="group" aria-label="Execution safety mode">
+        <span class="segmented-thumb" id="modeThumb" aria-hidden="true"></span>
+        <button type="button" class="seg-btn active" data-mode="safety">Safe</button>
+        <button type="button" class="seg-btn" data-mode="yolo">YOLO</button>
+      </div>
+
+      <button type="button" class="btn-stop" id="stopBtn" title="Press Escape twice to hard-stop">
+        Stop <kbd>Esc×2</kbd>
+      </button>
+      <button type="button" class="btn-resume hidden" id="resumeBtn">Resume</button>
     </div>
+
+    <!-- Subtle execution progress hairline -->
+    <div class="bar-progress" id="barProgress" aria-hidden="true"></div>
   </header>
 
-  <!-- Primary Hairline Workspace Navigation -->
-  <nav class="console-nav" role="tablist">
-    <button class="nav-tab active" data-tab="control">Control</button>
-    <button class="nav-tab" data-tab="studio">Studio</button>
-    <button class="nav-tab" data-tab="research">Research</button>
-    <button class="nav-tab" data-tab="workflows">Workflows &amp; Memory</button>
-    <button class="nav-tab" data-tab="providers">Providers &amp; Privacy</button>
-    <button class="nav-tab" data-tab="voicelab">Voice Lab</button>
+  <!-- Primary Navigation with Sliding Hairline Indicator -->
+  <nav class="console-nav" role="tablist" id="consoleNav">
+    <button class="nav-tab active" data-tab="control" role="tab" aria-selected="true">Control</button>
+    <button class="nav-tab" data-tab="studio" role="tab" aria-selected="false">Studio</button>
+    <button class="nav-tab" data-tab="research" role="tab" aria-selected="false">Research</button>
+    <button class="nav-tab" data-tab="workflows" role="tab" aria-selected="false">Workflows</button>
+    <button class="nav-tab" data-tab="providers" role="tab" aria-selected="false">Providers</button>
+    <button class="nav-tab" data-tab="voicelab" role="tab" aria-selected="false">Voice Lab</button>
+    <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
+
     <div class="nav-spacer"></div>
-    <span class="mono-dim" id="wsIndicator">WS: connecting</span>
+    <button type="button" class="btn-quiet" id="inspectorToggleBtn" title="Toggle Decision 2 Inspector">
+      Inspector
+    </button>
   </nav>
 
-  <!-- Main Workspace Container -->
+  <!-- Workspace Surfaces -->
   <main class="workspace">
-    <!-- 1. CONTROL -->
+    <!-- 1. CONTROL: Focused editorial stream + collapsible Decision 2 drawer -->
     <section class="panel active" id="tab-control">
-      <div class="split-2">
-        <div class="pane">
-          <div class="pane-head">
-            <h2>Session Stream</h2>
-            <span class="mono-dim" id="activeProviderReadout">local:heuristic</span>
-          </div>
+      <div class="control-layout">
+        <div class="control-main">
           <div class="stream" id="chatStream"></div>
-          <div class="confirm-banner hidden" id="confirmBanner">
-            <span id="confirmMessage"></span>
+
+          <div class="confirm-banner hidden" id="confirmBanner" role="alert">
+            <div class="confirm-copy">
+              <div class="confirm-title">Confirmation required</div>
+              <div id="confirmMessage" class="muted-copy"></div>
+            </div>
             <div class="row-actions">
-              <button class="btn-primary" id="confirmApproveBtn">Approve Click</button>
-              <button class="btn-ghost" id="confirmDenyBtn">Cancel</button>
+              <button type="button" class="btn-primary" id="confirmApproveBtn">Approve</button>
+              <button type="button" class="btn-quiet" id="confirmDenyBtn">Cancel</button>
             </div>
           </div>
         </div>
 
-        <div class="pane border-left">
-          <div class="pane-head">
-            <h2>Decision 2 Pre-Click Telemetry</h2>
-            <span class="mono-dim" id="decisionBackendReadout">gemini-decision-2</span>
+        <aside class="inspector-drawer" id="inspectorDrawer" aria-label="Decision 2 Pre-Click Telemetry">
+          <div class="drawer-head">
+            <span class="drawer-title">Decision 2 Gate</span>
+            <button type="button" class="btn-quiet" id="inspectorCloseBtn" aria-label="Close inspector">Close</button>
           </div>
-          <div class="telemetry-wrap" id="telemetryView">
-            <p class="empty-note">Run a desktop click command to inspect the 5-question single-pass verification report.</p>
+          <div class="drawer-body" id="telemetryView">
+            <p class="empty-note">Pre-click 5-question scores appear here when a desktop click is evaluated.</p>
           </div>
-        </div>
+        </aside>
       </div>
     </section>
 
-    <!-- 2. STUDIO -->
+    <!-- 2. STUDIO: Asymmetric darkroom stage + 280px precision adjustment rail -->
     <section class="panel" id="tab-studio">
-      <div class="split-2">
-        <div class="pane">
-          <div class="pane-head">
-            <h2>Studio Canvas</h2>
-            <span class="mono-dim" id="studioProviderLabel">nano-banana / local</span>
-          </div>
+      <div class="studio-layout">
+        <div class="studio-canvas-col">
           <form class="inline-form" id="studioGenForm">
-            <input type="text" id="studioPromptInput" placeholder="Describe an infographic or visual to generate..." />
-            <button type="submit" class="btn-primary">Generate</button>
+            <input type="text" id="studioPromptInput" placeholder="Describe an infographic, diagram, or visual..." />
+            <button type="submit" class="btn-primary" id="studioGenBtn">Generate</button>
           </form>
+
           <div class="studio-stage" id="studioStage">
-            <p class="empty-note">No image generated yet.</p>
+            <p class="empty-note">Generate a visual to open the darkroom.</p>
           </div>
         </div>
 
-        <div class="pane border-left">
-          <div class="pane-head">
-            <h2>Non-Destructive Adjustments</h2>
-            <button type="button" class="btn-ghost" id="studioResetBtn">Reset</button>
+        <aside class="studio-rail">
+          <div class="rail-head">
+            <span class="drawer-title">Adjustments</span>
+            <button type="button" class="btn-quiet" id="studioResetBtn">Reset</button>
           </div>
           <div class="sliders-list" id="studioSliders">
             <label class="slider-row">
-              <span>Warmth</span>
+              <div class="slider-meta"><span>Warmth</span><span class="num" id="val-warmth">0.00</span></div>
               <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="warmth" />
-              <span class="mono-dim" id="val-warmth">0.00</span>
             </label>
             <label class="slider-row">
-              <span>Exposure</span>
+              <div class="slider-meta"><span>Exposure</span><span class="num" id="val-exposure">0.00</span></div>
               <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="exposure" />
-              <span class="mono-dim" id="val-exposure">0.00</span>
             </label>
             <label class="slider-row">
-              <span>Contrast</span>
+              <div class="slider-meta"><span>Contrast</span><span class="num" id="val-contrast">0.00</span></div>
               <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="contrast" />
-              <span class="mono-dim" id="val-contrast">0.00</span>
             </label>
             <label class="slider-row">
-              <span>Saturation</span>
+              <div class="slider-meta"><span>Saturation</span><span class="num" id="val-saturation">0.00</span></div>
               <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="saturation" />
-              <span class="mono-dim" id="val-saturation">0.00</span>
             </label>
             <label class="slider-row">
-              <span>Sharpness</span>
+              <div class="slider-meta"><span>Sharpness</span><span class="num" id="val-sharpness">0.00</span></div>
               <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="sharpness" />
-              <span class="mono-dim" id="val-sharpness">0.00</span>
             </label>
           </div>
-        </div>
+          <div class="rail-foot">
+            <span class="muted-copy" id="studioProviderLabel">Provider: nano-banana / local</span>
+          </div>
+        </aside>
       </div>
     </section>
 
-    <!-- 3. RESEARCH -->
+    <!-- 3. RESEARCH: Editorial 72ch single-column reader -->
     <section class="panel" id="tab-research">
-      <div class="pane">
-        <div class="pane-head">
-          <h2>Firecrawl Deep Research</h2>
-          <span class="mono-dim">Clean Markdown — zero cookie-banner clicks</span>
-        </div>
+      <div class="editorial-col">
         <form class="inline-form" id="researchForm">
-          <input type="text" id="researchQueryInput" placeholder="Search topic or paste https:// URL to pull clean Markdown..." />
-          <button type="submit" class="btn-primary">Pull</button>
+          <input type="text" id="researchQueryInput" placeholder="Search topic or paste https:// URL for clean Markdown..." />
+          <button type="submit" class="btn-primary" id="researchPullBtn">Pull</button>
         </form>
         <div class="research-list" id="researchList">
-          <p class="empty-note">No research documents pulled yet.</p>
+          <p class="empty-note">Pulled Firecrawl pages appear here without cookie banners.</p>
         </div>
       </div>
     </section>
 
-    <!-- 4. WORKFLOWS & MEMORY -->
+    <!-- 4. WORKFLOWS & MEMORY: Balanced ledger -->
     <section class="panel" id="tab-workflows">
-      <div class="split-2">
-        <div class="pane">
-          <div class="pane-head">
-            <h2>Saved Workflow Blueprints</h2>
-            <span class="mono-dim">~/.strata/workflows/*.md</span>
-          </div>
-          <div class="list-table" id="workflowsList"></div>
+      <div class="ledger-grid">
+        <div class="ledger-col">
+          <h2 class="col-heading">Workflow Blueprints</h2>
+          <div id="workflowsList"></div>
         </div>
-        <div class="pane border-left">
-          <div class="pane-head">
-            <h2>Persistent Memory &amp; Reminders</h2>
-            <span class="mono-dim">SQLite</span>
-          </div>
-          <div class="list-table" id="memoriesList"></div>
+        <div class="ledger-col border-left">
+          <h2 class="col-heading">Memory &amp; Reminders</h2>
+          <div id="memoriesList"></div>
         </div>
       </div>
     </section>
 
-    <!-- 5. PROVIDERS & PRIVACY -->
+    <!-- 5. PROVIDERS & PRIVACY: Focused single-column settings ledger -->
     <section class="panel" id="tab-providers">
-      <div class="split-2">
-        <div class="pane">
-          <div class="pane-head">
-            <h2>Models, BYO Subscriptions &amp; Voice</h2>
-          </div>
-          <form class="settings-form" id="configForm">
+      <div class="settings-col">
+        <form class="settings-group" id="configForm">
+          <h2 class="col-heading">Intelligence &amp; Voice Routing</h2>
+          <div class="field-grid">
             <label class="field">
-              <span>Primary Model / BYO CLI Subscription</span>
+              <span>Primary Model / BYO CLI</span>
               <select id="cfgProvider"></select>
             </label>
             <label class="field">
-              <span>Fast Decision Backend</span>
+              <span>Decision Layer</span>
               <select id="cfgDecision">
-                <option value="gemini-decision-2">Gemini Decision 2 (POST /v1beta/decisions)</option>
+                <option value="gemini-decision-2">Gemini Decision 2 (v1beta/decisions)</option>
                 <option value="openai-decision">OpenAI Decision API</option>
                 <option value="local">Local Heuristic (Offline)</option>
               </select>
             </label>
             <label class="field">
-              <span>Real-Time Full-Duplex Voice</span>
+              <span>Full-Duplex Voice</span>
               <select id="cfgVoice">
-                <option value="fish-live-3">Fish Audio Live 3 (Full-Duplex ~186ms)</option>
+                <option value="fish-live-3">Fish Audio Live 3 (~186ms)</option>
                 <option value="fish-realtime">Fish Realtime (realtime-1-mini)</option>
                 <option value="gemini-live">Gemini Live Duplex</option>
                 <option value="browser">Browser Web Speech</option>
               </select>
             </label>
-
-            <div class="section-label">API Keys (Optional when using BYO CLI or Ollama)</div>
-            <label class="field"><span>GEMINI_API_KEY (Decision 2 / Gemini / Nano Banana)</span><input type="password" id="keyGemini" placeholder="Leave blank to keep existing" /></label>
-            <label class="field"><span>FISH_API_KEY (Fish Audio Live 3)</span><input type="password" id="keyFish" placeholder="Leave blank to keep existing" /></label>
-            <label class="field"><span>FIRECRAWL_API_KEY (Deep Research)</span><input type="password" id="keyFirecrawl" placeholder="Leave blank to keep existing" /></label>
-            <label class="field"><span>OPENAI_API_KEY</span><input type="password" id="keyOpenai" placeholder="Leave blank to keep existing" /></label>
-            <label class="field"><span>ANTHROPIC_API_KEY</span><input type="password" id="keyAnthropic" placeholder="Leave blank to keep existing" /></label>
-            <label class="field"><span>OLLAMA_BASE_URL</span><input type="text" id="keyOllama" placeholder="http://127.0.0.1:11434" /></label>
-
-            <button type="submit" class="btn-primary">Save Configuration</button>
-          </form>
-        </div>
-
-        <div class="pane border-left">
-          <div class="pane-head">
-            <h2>Cloned Voice &amp; Privacy Shield</h2>
+            <label class="field">
+              <span>Ollama Endpoint</span>
+              <input type="text" id="keyOllama" placeholder="http://127.0.0.1:11434" />
+            </label>
           </div>
-          <form class="settings-form" id="voiceCloneForm">
-            <div class="section-label">Register Cloned Voice ID (Fish Audio)</div>
-            <label class="field"><span>Profile Name</span><input type="text" id="cloneName" placeholder="My Cloned Voice" /></label>
-            <label class="field"><span>Fish Model / Voice ID</span><input type="text" id="cloneId" placeholder="e.g. 7f92f8afb8ec43bf81429cc1c9199cb1" /></label>
-            <button type="submit" class="btn-ghost">Register &amp; Set Default</button>
-          </form>
 
-          <form class="settings-form border-top" id="privacyForm">
-            <div class="section-label">Privacy Excluded Windows (Never Captured)</div>
-            <textarea id="privacyWindows" rows="5" placeholder="One window title pattern per line (e.g. Incognito, InPrivate, 1Password)"></textarea>
-            <button type="submit" class="btn-ghost">Update Privacy Shield</button>
-          </form>
-        </div>
+          <h2 class="col-heading spaced">API Keys</h2>
+          <div class="field-grid">
+            <label class="field"><span>GEMINI_API_KEY</span><input type="password" id="keyGemini" placeholder="Unchanged if blank" /></label>
+            <label class="field"><span>FISH_API_KEY</span><input type="password" id="keyFish" placeholder="Unchanged if blank" /></label>
+            <label class="field"><span>FIRECRAWL_API_KEY</span><input type="password" id="keyFirecrawl" placeholder="Unchanged if blank" /></label>
+            <label class="field"><span>OPENAI_API_KEY</span><input type="password" id="keyOpenai" placeholder="Unchanged if blank" /></label>
+            <label class="field"><span>ANTHROPIC_API_KEY</span><input type="password" id="keyAnthropic" placeholder="Unchanged if blank" /></label>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Save Configuration</button>
+          </div>
+        </form>
+
+        <form class="settings-group border-top" id="voiceCloneForm">
+          <h2 class="col-heading">Cloned Voice ID (Fish Audio)</h2>
+          <div class="field-grid">
+            <label class="field"><span>Profile Name</span><input type="text" id="cloneName" placeholder="My Cloned Voice" /></label>
+            <label class="field"><span>Fish Voice / Model ID</span><input type="text" id="cloneId" placeholder="7f92f8afb8ec43bf81429cc1c9199cb1" /></label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-quiet">Register &amp; Activate</button>
+          </div>
+        </form>
+
+        <form class="settings-group border-top" id="privacyForm">
+          <h2 class="col-heading">Privacy Excluded Windows</h2>
+          <label class="field">
+            <span>Window title patterns never captured (one per line)</span>
+            <textarea id="privacyWindows" rows="5"></textarea>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn-quiet">Update Privacy Shield</button>
+          </div>
+        </form>
       </div>
     </section>
 
-    <!-- 6. VOICE LAB -->
+    <!-- 6. VOICE LAB: Focused autonomous self-test console -->
     <section class="panel" id="tab-voicelab">
-      <div class="pane">
-        <div class="pane-head">
-          <h2>Autonomous Voice Self-Testing Lab</h2>
-          <div class="row-actions">
-            <button type="button" class="btn-primary" id="runVoiceLabBtn">Run Autonomous Suite</button>
+      <div class="editorial-col">
+        <div class="lab-header">
+          <div>
+            <h2 class="col-heading">Autonomous Voice Self-Test</h2>
+            <p class="muted-copy">Validates mid-sentence corrections, memory recall, Studio warmth, workflow replay, and Decision 2 safety blocks.</p>
           </div>
+          <button type="button" class="btn-primary" id="runVoiceLabBtn">Run Suite</button>
         </div>
-        <p class="muted-copy">
-          Simulates multi-turn voice interactions (mid-sentence corrections, memory recall, Studio warmth adjustments, workflow distillation, and Decision 2 safety blocks) without manual intervention.
-        </p>
-        <div id="voiceLabOutput" class="list-table">
-          <p class="empty-note">Click "Run Autonomous Suite" to execute all scenarios.</p>
+        <div id="voiceLabOutput">
+          <p class="empty-note">Ready to run 4 multi-turn scenarios (9 assertions).</p>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- Non-blocking Toast Region -->
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>
