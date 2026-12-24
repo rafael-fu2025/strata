@@ -93,6 +93,22 @@ function initCustomSelects() {
     { value: "gemini-live", label: "Gemini Live Duplex", meta: "google" },
     { value: "browser", label: "Browser Web Speech", meta: "local" },
   ]);
+
+  state.selects.rotation = new StrataSelect($("#cfgRotationMount"));
+  state.selects.rotation.setOptions([
+    { value: "round_robin", label: "Round-Robin", meta: "spread load" },
+    { value: "priority_failover", label: "Priority Failover", meta: "in order" },
+  ]);
+
+  state.selects.keyProvider = new StrataSelect($("#keyProviderMount"));
+  state.selects.keyProvider.setOptions([
+    { value: "gemini", label: "Google Gemini", meta: "Decision 2 / Studio" },
+    { value: "fish", label: "Fish Audio", meta: "Live 3 Voice" },
+    { value: "firecrawl", label: "Firecrawl", meta: "Research" },
+    { value: "openai", label: "OpenAI", meta: "Chat / API" },
+    { value: "anthropic", label: "Anthropic", meta: "Claude API" },
+    { value: "openrouter", label: "OpenRouter", meta: "Multi-model" },
+  ], "gemini");
 }
 
 function renderState(data) {
@@ -254,9 +270,84 @@ function renderState(data) {
   );
   state.selects.decision.setValue(cfg.decision_backend, true);
   state.selects.voice.setValue(cfg.voice_provider, true);
+  state.selects.rotation.setValue(cfg.key_rotation_strategy || "round_robin", true);
+  renderKeyPools(data.key_pools || cfg.key_pools || {});
 
   $("#keyOllama").value = cfg.secrets.ollama_base_url || "http://127.0.0.1:11434";
   $("#privacyWindows").value = (cfg.privacy_excluded_windows || []).join("\n");
+}
+
+
+function renderKeyPools(pools) {
+  const el = $("#keyPoolList");
+  if (!el) return;
+  const rows = [];
+  Object.entries(pools).forEach(([prov, list]) => {
+    (list || []).forEach((k) => rows.push({ prov, ...k }));
+  });
+  if (!rows.length) {
+    el.innerHTML = `<p class="empty-note">No pooled keys stored yet. Add keys above or use BYO CLI subscriptions.</p>`;
+    return;
+  }
+  el.innerHTML = rows
+    .map(
+      (k, i) => `
+    <div class="list-row">
+      <div>
+        <div class="list-row-title">
+          <span class="key-status-dot ${escapeHtml(k.status)}"></span>
+          ${escapeHtml(k.prov.toUpperCase())} · ${escapeHtml(k.label)}
+          <span class="num">${escapeHtml(k.preview)}</span>
+        </div>
+        <div class="list-row-sub">
+          ${escapeHtml(k.status)}${k.cooldown_remaining_s ? ` (${k.cooldown_remaining_s}s)` : ""} · ok ${k.success_count} / err ${k.failure_count}${k.last_error ? ` · ${escapeHtml(k.last_error)}` : ""}
+        </div>
+      </div>
+      <button class="btn-kebab" data-key-menu="${i}" data-tip="Key actions" aria-haspopup="menu">···</button>
+    </div>`
+    )
+    .join("");
+
+  el.querySelectorAll("[data-key-menu]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = rows[Number(btn.dataset.keyMenu)];
+      window.StrataUI.openMenu(btn, [
+        {
+          label: item.enabled ? "Disable key" : "Enable key",
+          onSelect: async () => {
+            await api(`/api/keys/${item.prov}/${item.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ enabled: !item.enabled }),
+            });
+            showToast(item.enabled ? "Key disabled" : "Key enabled");
+            await refreshState();
+          },
+        },
+        {
+          label: "Reset cooldown",
+          onSelect: async () => {
+            await api(`/api/keys/${item.prov}/${item.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ reset_cooldown: true }),
+            });
+            showToast("Cooldown cleared");
+            await refreshState();
+          },
+        },
+        { divider: true },
+        {
+          label: "Remove key",
+          danger: true,
+          onSelect: async () => {
+            await api(`/api/keys/${item.prov}/${item.id}`, { method: "DELETE" });
+            showToast("Key removed");
+            await refreshState();
+          },
+        },
+      ]);
+    });
+  });
 }
 
 function appendMessage(role, content, route = "") {
@@ -677,18 +768,34 @@ $("#configForm").addEventListener("submit", async (e) => {
     active_provider: state.selects.provider.getValue(),
     decision_backend: state.selects.decision.getValue(),
     voice_provider: state.selects.voice.getValue(),
+    key_rotation_strategy: state.selects.rotation.getValue(),
     secrets: {
-      gemini_api_key: $("#keyGemini").value,
-      fish_api_key: $("#keyFish").value,
-      firecrawl_api_key: $("#keyFirecrawl").value,
-      openai_api_key: $("#keyOpenai").value,
-      anthropic_api_key: $("#keyAnthropic").value,
       ollama_base_url: $("#keyOllama").value,
     },
   };
   await api("/api/config", { method: "PATCH", body: JSON.stringify(patch) });
-  showToast("Configuration saved");
+  showToast("Routing saved");
   await refreshState();
+});
+
+$("#keyPoolForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const provider = state.selects.keyProvider.getValue();
+  const keys = $("#keyValuesInput").value.trim();
+  const label = $("#keyLabelInput").value.trim();
+  if (!keys) return;
+  try {
+    const res = await api("/api/keys", {
+      method: "POST",
+      body: JSON.stringify({ provider, keys, label }),
+    });
+    $("#keyValuesInput").value = "";
+    $("#keyLabelInput").value = "";
+    showToast(`Added ${res.added.length} key(s) to ${provider}`);
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, true);
+  }
 });
 
 $("#voiceCloneForm").addEventListener("submit", async (e) => {

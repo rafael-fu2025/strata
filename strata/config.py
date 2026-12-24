@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -19,6 +20,39 @@ DEFAULT_PRIVACY_EXCLUDED_WINDOWS = [
     "KeePass",
     "Keychain Access",
 ]
+
+KEY_POOL_PROVIDERS = ("gemini", "fish", "firecrawl", "openai", "anthropic", "openrouter")
+
+
+class ApiKeyEntry(BaseModel):
+    id: str = Field(default_factory=lambda: f"key_{uuid4().hex[:8]}")
+    label: str = "Primary"
+    key: str
+    enabled: bool = True
+    cooldown_until: float = 0.0
+    success_count: int = 0
+    failure_count: int = 0
+    last_error: str = ""
+
+    def masked(self, now: float | None = None) -> dict:
+        import time
+
+        ts = now if now is not None else time.time()
+        raw = self.key.strip()
+        preview = f"{raw[:4]}…{raw[-4:]}" if len(raw) > 10 else ("••••" if raw else "")
+        cooldown_rem = max(0, int(round(self.cooldown_until - ts)))
+        status = "disabled" if not self.enabled else ("cooldown" if cooldown_rem > 0 else "active")
+        return {
+            "id": self.id,
+            "label": self.label,
+            "preview": preview,
+            "enabled": self.enabled,
+            "status": status,
+            "cooldown_remaining_s": cooldown_rem,
+            "success_count": self.success_count,
+            "failure_count": self.failure_count,
+            "last_error": self.last_error,
+        }
 
 
 class ProviderSecrets(BaseModel):
@@ -85,16 +119,38 @@ class StrataConfig(BaseModel):
     research_provider: Literal["firecrawl", "direct"] = "firecrawl"
     studio_provider: Literal["nano-banana", "local-canvas"] = "nano-banana"
 
+    # Multi-key rotation & failover
+    key_rotation_strategy: Literal["round_robin", "priority_failover"] = "round_robin"
+    key_pools: dict[str, list[ApiKeyEntry]] = Field(
+        default_factory=lambda: {p: [] for p in KEY_POOL_PROVIDERS}
+    )
+
     # Server
     host: str = "127.0.0.1"
     port: int = 7742
 
-    # Secrets (hydrated from env if empty)
+    # Legacy single-key secrets (also hydrated from env)
     secrets: ProviderSecrets = Field(default_factory=ProviderSecrets)
 
     def resolve_secret(self, field_name: str, env_var: str) -> str:
+        # Check multi-key pool first
+        provider = field_name.replace("_api_key", "")
+        pool = self.key_pools.get(provider) or []
+        for entry in pool:
+            if entry.enabled and entry.key.strip():
+                return entry.key.strip()
+
         val = getattr(self.secrets, field_name, "") or ""
-        return val.strip() or os.environ.get(env_var, "").strip()
+        if val.strip():
+            return val.strip()
+
+        # Check plural env var (e.g., GEMINI_API_KEYS="k1,k2") then singular
+        plural = os.environ.get(f"{env_var}S", "").strip()
+        if plural:
+            first = [k.strip() for k in plural.split(",") if k.strip()]
+            if first:
+                return first[0]
+        return os.environ.get(env_var, "").strip()
 
     def masked_dict(self) -> dict:
         data = self.model_dump()
@@ -110,13 +166,17 @@ class StrataConfig(BaseModel):
         for key, env_var in env_map.items():
             resolved = self.resolve_secret(key, env_var)
             masked_secrets[key] = (
-                f"{resolved[:4]}...{resolved[-4:]}" if len(resolved) > 10 else ("configured" if resolved else "")
+                f"{resolved[:4]}…{resolved[-4:]}" if len(resolved) > 10 else ("configured" if resolved else "")
             )
             masked_secrets[f"{key}_set"] = bool(resolved)
         masked_secrets["ollama_base_url"] = (
             self.secrets.ollama_base_url or os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
         )
         data["secrets"] = masked_secrets
+        data["key_pools"] = {
+            prov: [entry.masked() for entry in self.key_pools.get(prov, [])]
+            for prov in KEY_POOL_PROVIDERS
+        }
         return data
 
 
@@ -145,7 +205,10 @@ def load_config(data_dir: Path | None = None) -> StrataConfig:
     else:
         cfg = StrataConfig()
 
-    # Apply environment overrides when present
+    # Ensure all known providers exist in key_pools
+    for prov in KEY_POOL_PROVIDERS:
+        cfg.key_pools.setdefault(prov, [])
+
     if os.environ.get("STRATA_MODE") in ("safety", "yolo"):
         cfg.mode = os.environ["STRATA_MODE"]  # type: ignore[assignment]
     if os.environ.get("STRATA_DECISION_BACKEND") in ("gemini-decision-2", "openai-decision", "local"):

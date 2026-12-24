@@ -19,6 +19,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageEnhance
 
 from strata.config import StrataConfig, get_data_dir
+from strata.providers.keys import KeyPoolManager
 from strata.models import StudioAdjustments, StudioAsset, short_id
 
 
@@ -68,8 +69,9 @@ class StudioEngine:
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
     )
 
-    def __init__(self, config: StrataConfig, data_dir: Path | None = None) -> None:
+    def __init__(self, config: StrataConfig, data_dir: Path | None = None, key_pool: KeyPoolManager | None = None) -> None:
         self.config = config
+        self.key_pool = key_pool or KeyPoolManager(config, data_dir)
         self.studio_dir = get_data_dir(data_dir) / "studio"
         self.studio_dir.mkdir(parents=True, exist_ok=True)
 
@@ -79,10 +81,12 @@ class StudioEngine:
         rend_path = self.studio_dir / f"{asset_id}_rend.png"
 
         provider_used = "local-canvas"
-        gemini_key = self.config.resolve_secret("gemini_api_key", "GEMINI_API_KEY")
-        if gemini_key and self.config.studio_provider == "nano-banana":
+        if self.config.studio_provider == "nano-banana" and self.key_pool.has_any_key("gemini"):
             try:
-                img_bytes = await self._call_nano_banana(gemini_key, prompt)
+                img_bytes = await self.key_pool.execute_with_failover(
+                    "gemini",
+                    lambda key: self._call_nano_banana(key, prompt),
+                )
                 if img_bytes:
                     orig_path.write_bytes(img_bytes)
                     rend_path.write_bytes(img_bytes)

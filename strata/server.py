@@ -52,6 +52,18 @@ class VoiceCloneRequest(BaseModel):
     sample_count: int = 10
 
 
+class AddKeysRequest(BaseModel):
+    provider: str
+    keys: str
+    label: str = ""
+
+
+class UpdateKeyRequest(BaseModel):
+    enabled: bool | None = None
+    label: str | None = None
+    reset_cooldown: bool = False
+
+
 def create_app(data_dir: Path | None = None, headless: bool | None = None) -> FastAPI:
     app = FastAPI(title="Strata", version="0.1.0")
     agent = StrataAgent(data_dir=data_dir, headless=headless)
@@ -77,6 +89,7 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
         return {
             "config": agent.config.masked_dict(),
             "providers": agent.providers.detect_providers(),
+            "key_pools": agent.key_pool.list_pools(),
             "voice_session": agent.voice.get_session_descriptor(),
             "safety": agent.desktop.safety.status_dict(),
             "workflows": [w.model_dump() for w in agent.memory.list_workflows()],
@@ -180,6 +193,52 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
         for d in docs:
             agent.memory.save_research_doc(d)
         return {"docs": [d.model_dump() for d in docs]}
+
+    # --- Multi-Key Pool Management ---
+
+    @app.get("/api/keys")
+    async def list_keys() -> dict[str, Any]:
+        return {
+            "strategy": agent.config.key_rotation_strategy,
+            "pools": agent.key_pool.list_pools(),
+        }
+
+    @app.post("/api/keys")
+    async def add_keys(req: AddKeysRequest) -> dict[str, Any]:
+        try:
+            added = agent.key_pool.add_keys(req.provider, req.keys, label=req.label)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {
+            "added": [e.masked() for e in added],
+            "pools": agent.key_pool.list_pools(),
+        }
+
+    @app.patch("/api/keys/{provider}/{key_id}")
+    async def update_key(provider: str, key_id: str, req: UpdateKeyRequest) -> dict[str, Any]:
+        try:
+            updated = agent.key_pool.update_key(
+                provider,
+                key_id,
+                enabled=req.enabled,
+                label=req.label,
+                reset_cooldown=req.reset_cooldown,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not updated:
+            raise HTTPException(status_code=404, detail="Key not found")
+        return {"key": updated.masked(), "pools": agent.key_pool.list_pools()}
+
+    @app.delete("/api/keys/{provider}/{key_id}")
+    async def delete_key(provider: str, key_id: str) -> dict[str, Any]:
+        try:
+            ok = agent.key_pool.remove_key(provider, key_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not ok:
+            raise HTTPException(status_code=404, detail="Key not found")
+        return {"deleted": True, "pools": agent.key_pool.list_pools()}
 
     # --- Voice & Cloned Voices ---
 

@@ -217,48 +217,42 @@
             </label>
           </div>
 
-          <h2 class="col-heading spaced">API Keys</h2>
-          <div class="field-grid">
-            <label class="field">
-              <span>GEMINI_API_KEY</span>
-              <div class="secret-shell">
-                <input type="password" id="keyGemini" placeholder="Unchanged if blank" />
-                <button type="button" class="secret-toggle">Show</button>
-              </div>
-            </label>
-            <label class="field">
-              <span>FISH_API_KEY</span>
-              <div class="secret-shell">
-                <input type="password" id="keyFish" placeholder="Unchanged if blank" />
-                <button type="button" class="secret-toggle">Show</button>
-              </div>
-            </label>
-            <label class="field">
-              <span>FIRECRAWL_API_KEY</span>
-              <div class="secret-shell">
-                <input type="password" id="keyFirecrawl" placeholder="Unchanged if blank" />
-                <button type="button" class="secret-toggle">Show</button>
-              </div>
-            </label>
-            <label class="field">
-              <span>OPENAI_API_KEY</span>
-              <div class="secret-shell">
-                <input type="password" id="keyOpenai" placeholder="Unchanged if blank" />
-                <button type="button" class="secret-toggle">Show</button>
-              </div>
-            </label>
-            <label class="field">
-              <span>ANTHROPIC_API_KEY</span>
-              <div class="secret-shell">
-                <input type="password" id="keyAnthropic" placeholder="Unchanged if blank" />
-                <button type="button" class="secret-toggle">Show</button>
-              </div>
-            </label>
+          <div class="field-grid spaced-top">
+            <div class="field">
+              <span>Key Rotation Strategy</span>
+              <div id="cfgRotationMount"></div>
+            </div>
           </div>
 
           <div class="form-actions">
-            <button type="submit" class="btn-primary">Save Configuration</button>
+            <button type="submit" class="btn-primary">Save Routing</button>
           </div>
+        </form>
+
+        <form class="settings-group border-top" id="keyPoolForm">
+          <h2 class="col-heading">Multi-Key Pools</h2>
+          <p class="muted-copy">Add multiple API keys per provider (paste one per line or comma-separated) for automatic rotation and 429 rate-limit failover.</p>
+          <div class="field-grid">
+            <div class="field">
+              <span>Provider</span>
+              <div id="keyProviderMount"></div>
+            </div>
+            <label class="field">
+              <span>Label (Optional)</span>
+              <input type="text" id="keyLabelInput" placeholder="e.g. Studio Project A" />
+            </label>
+          </div>
+          <label class="field spaced-top">
+            <span>API Key(s)</span>
+            <div class="secret-shell">
+              <input type="password" id="keyValuesInput" placeholder="Paste one key or comma-separated keys..." />
+              <button type="button" class="secret-toggle">Show</button>
+            </div>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Add to Pool</button>
+          </div>
+          <div class="key-pool-list" id="keyPoolList"></div>
         </form>
 
         <form class="settings-group border-top" id="voiceCloneForm">

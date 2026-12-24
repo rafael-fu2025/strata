@@ -978,3 +978,17 @@ input[type="range"]::-moz-range-thumb:hover { background: var(--accent); }
     transition-duration: 0.01ms !important;
   }
 }
+
+.spaced-top { margin-top: var(--sp-4); }
+.key-pool-list { margin-top: var(--sp-4); }
+.key-status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: var(--sp-2);
+  background: var(--line-strong);
+}
+.key-status-dot.active { background: var(--ok); }
+.key-status-dot.cooldown { background: var(--accent); }
+.key-status-dot.disabled { background: var(--danger); }

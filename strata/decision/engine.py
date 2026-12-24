@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from strata.config import StrataConfig
+from strata.providers.keys import KeyPoolManager
 from strata.models import DecisionReport, ScreenElement
 
 
@@ -46,8 +47,9 @@ class DecisionEngine:
 
     GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
-    def __init__(self, config: StrataConfig) -> None:
+    def __init__(self, config: StrataConfig, key_pool: KeyPoolManager | None = None) -> None:
         self.config = config
+        self.key_pool = key_pool or KeyPoolManager(config)
 
     async def evaluate_click(
         self,
@@ -59,22 +61,22 @@ class DecisionEngine:
     ) -> DecisionReport:
         t0 = time.perf_counter()
         backend = self.config.decision_backend
-        gemini_key = self.config.resolve_secret("gemini_api_key", "GEMINI_API_KEY")
-
-        if backend == "gemini-decision-2" and gemini_key:
+        if backend == "gemini-decision-2" and self.key_pool.has_any_key("gemini"):
             try:
-                report = await self._call_gemini_decision_2(
-                    api_key=gemini_key,
-                    goal=goal,
-                    elements=elements,
-                    screen_text=screen_text,
-                    screenshot_bytes=screenshot_bytes,
-                    previous_action=previous_action,
-                    t0=t0,
+                report = await self.key_pool.execute_with_failover(
+                    "gemini",
+                    lambda api_key: self._call_gemini_decision_2(
+                        api_key=api_key,
+                        goal=goal,
+                        elements=elements,
+                        screen_text=screen_text,
+                        screenshot_bytes=screenshot_bytes,
+                        previous_action=previous_action,
+                        t0=t0,
+                    ),
                 )
                 return self._apply_policy(report)
             except Exception:
-                # Graceful fallback to local heuristic so execution never crashes on network blip
                 pass
 
         report = self._evaluate_local_heuristic(

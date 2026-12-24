@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from strata.config import StrataConfig
+from strata.providers.keys import KeyPoolManager
 from strata.models import ResearchDocument
 
 
@@ -33,14 +34,17 @@ class ResearchClient:
     FIRECRAWL_SEARCH_URL = "https://api.firecrawl.dev/v2/search"
     FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape"
 
-    def __init__(self, config: StrataConfig) -> None:
+    def __init__(self, config: StrataConfig, key_pool: KeyPoolManager | None = None) -> None:
         self.config = config
+        self.key_pool = key_pool or KeyPoolManager(config)
 
     async def search(self, query: str, limit: int = 3) -> list[ResearchDocument]:
-        api_key = self.config.resolve_secret("firecrawl_api_key", "FIRECRAWL_API_KEY")
-        if api_key and self.config.research_provider == "firecrawl":
+        if self.config.research_provider == "firecrawl" and self.key_pool.has_any_key("firecrawl"):
             try:
-                return await self._firecrawl_search(api_key, query, limit)
+                return await self.key_pool.execute_with_failover(
+                    "firecrawl",
+                    lambda key: self._firecrawl_search(key, query, limit),
+                )
             except Exception:
                 pass
 

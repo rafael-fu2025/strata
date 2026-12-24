@@ -28,7 +28,7 @@ from strata.models import (
     StudioAsset,
     short_id,
 )
-from strata.providers import ModelRouter
+from strata.providers import KeyPoolManager, ModelRouter
 from strata.research import ResearchClient
 from strata.studio import StudioEngine
 from strata.tools import classify_intent
@@ -50,12 +50,13 @@ class StrataAgent:
         self.data_dir = get_data_dir(data_dir)
         self.config = config or load_config(self.data_dir)
         self.memory = StrataMemoryStore(self.data_dir)
-        self.providers = ModelRouter(self.config)
-        self.decision = DecisionEngine(self.config)
+        self.key_pool = KeyPoolManager(self.config, self.data_dir)
+        self.providers = ModelRouter(self.config, self.key_pool)
+        self.decision = DecisionEngine(self.config, self.key_pool)
         self.desktop = DesktopController(self.config, headless=headless)
         self.voice = VoiceEngine(self.config, self.data_dir)
-        self.research = ResearchClient(self.config)
-        self.studio = StudioEngine(self.config, self.data_dir)
+        self.research = ResearchClient(self.config, self.key_pool)
+        self.studio = StudioEngine(self.config, self.data_dir, self.key_pool)
 
         self._last_instant_cmd: InstantCommand | None = None
         self._last_successful_steps: list[dict[str, Any]] = []
@@ -90,6 +91,7 @@ class StrataAgent:
         current.update(patch)
         self.config = StrataConfig.model_validate(current)
         # Keep sub-engines synchronized with updated config reference
+        self.key_pool.config = self.config
         self.providers.config = self.config
         self.decision.config = self.config
         self.desktop.config = self.config

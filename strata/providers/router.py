@@ -1,19 +1,4 @@
-"""Model-agnostic LLM & BYO-Subscription CLI Router for Strata.
-
-Supports:
-- Direct HTTP APIs (thin httpx clients, zero heavy vendor SDKs):
-  - openai:<model>
-  - anthropic:<model>
-  - gemini:<model>
-  - openrouter:<model>
-  - ollama:<model> (including uncensored local models)
-- BYO Subscriptions via installed CLIs (T3 Code / Orca IDE / Freefall pattern):
-  - cli:claude  (Claude Code CLI)
-  - cli:codex   (OpenAI Codex CLI)
-  - cli:gemini  (Gemini CLI)
-- Offline local heuristic fallback:
-  - local:heuristic
-"""
+"""Model-agnostic LLM & BYO-Subscription CLI Router with Multi-Key Failover."""
 
 from __future__ import annotations
 
@@ -24,6 +9,7 @@ from typing import Any
 import httpx
 
 from strata.config import StrataConfig
+from strata.providers.keys import KeyPoolManager
 
 
 class ProviderInfo:
@@ -45,10 +31,11 @@ class ProviderInfo:
 
 
 class ModelRouter:
-    """Routes planning and chat completions across direct APIs, local Ollama, and BYO CLI subscriptions."""
+    """Routes planning and chat completions across direct APIs (with multi-key failover), Ollama, and BYO CLIs."""
 
-    def __init__(self, config: StrataConfig) -> None:
+    def __init__(self, config: StrataConfig, key_pool: KeyPoolManager | None = None) -> None:
         self.config = config
+        self.key_pool = key_pool or KeyPoolManager(config)
 
     def detect_providers(self) -> list[dict[str, Any]]:
         """Reports which API, local, and BYO-subscription CLI providers are currently ready."""
@@ -78,29 +65,29 @@ class ModelRouter:
                 "gemini:gemini-4-carbon",
                 "Google Gemini API",
                 "api",
-                bool(self.config.resolve_secret("gemini_api_key", "GEMINI_API_KEY")),
-                "Direct Gemini API (gemini-4-carbon / gemini-4-neon)",
+                self.key_pool.has_any_key("gemini"),
+                "Direct Gemini API (multi-key failover supported)",
             ),
             ProviderInfo(
                 "openai:gpt-5.2",
                 "OpenAI API",
                 "api",
-                bool(self.config.resolve_secret("openai_api_key", "OPENAI_API_KEY")),
-                "Direct OpenAI Chat Completions API",
+                self.key_pool.has_any_key("openai"),
+                "Direct OpenAI Chat Completions API (multi-key failover supported)",
             ),
             ProviderInfo(
                 "anthropic:claude-sonnet-4-5",
                 "Anthropic API",
                 "api",
-                bool(self.config.resolve_secret("anthropic_api_key", "ANTHROPIC_API_KEY")),
-                "Direct Anthropic Messages API",
+                self.key_pool.has_any_key("anthropic"),
+                "Direct Anthropic Messages API (multi-key failover supported)",
             ),
             ProviderInfo(
                 "openrouter:auto",
                 "OpenRouter API",
                 "api",
-                bool(self.config.resolve_secret("openrouter_api_key", "OPENROUTER_API_KEY")),
-                "Multi-model routing via OpenRouter",
+                self.key_pool.has_any_key("openrouter"),
+                "Multi-model routing via OpenRouter (multi-key failover supported)",
             ),
             ProviderInfo(
                 "ollama:llama3.2",
@@ -137,27 +124,29 @@ class ModelRouter:
             if vendor == "cli":
                 return await self._call_cli(model, prompt, system, timeout)
             if vendor == "gemini":
-                return await self._call_gemini(model or "gemini-4-carbon", prompt, system, timeout)
+                return await self.key_pool.execute_with_failover(
+                    "gemini",
+                    lambda key: self._call_gemini(key, model or "gemini-4-carbon", prompt, system, timeout),
+                )
             if vendor == "openai":
-                return await self._call_openai_compat(
-                    base_url="https://api.openai.com/v1",
-                    api_key=self.config.resolve_secret("openai_api_key", "OPENAI_API_KEY"),
-                    model=model or "gpt-4o-mini",
-                    prompt=prompt,
-                    system=system,
-                    timeout=timeout,
+                return await self.key_pool.execute_with_failover(
+                    "openai",
+                    lambda key: self._call_openai_compat(
+                        "https://api.openai.com/v1", key, model or "gpt-4o-mini", prompt, system, timeout
+                    ),
                 )
             if vendor == "openrouter":
-                return await self._call_openai_compat(
-                    base_url="https://openrouter.ai/api/v1",
-                    api_key=self.config.resolve_secret("openrouter_api_key", "OPENROUTER_API_KEY"),
-                    model=model or "openai/gpt-4o-mini",
-                    prompt=prompt,
-                    system=system,
-                    timeout=timeout,
+                return await self.key_pool.execute_with_failover(
+                    "openrouter",
+                    lambda key: self._call_openai_compat(
+                        "https://openrouter.ai/api/v1", key, model or "openai/gpt-4o-mini", prompt, system, timeout
+                    ),
                 )
             if vendor == "anthropic":
-                return await self._call_anthropic(model or "claude-sonnet-4-5", prompt, system, timeout)
+                return await self.key_pool.execute_with_failover(
+                    "anthropic",
+                    lambda key: self._call_anthropic(key, model or "claude-sonnet-4-5", prompt, system, timeout),
+                )
             if vendor == "ollama":
                 return await self._call_ollama(model or "llama3.2", prompt, system, timeout)
         except Exception as exc:
@@ -196,10 +185,7 @@ class ModelRouter:
             raise RuntimeError(f"CLI '{cli_name}' exited with {proc.returncode}: {err[:200]}")
         return stdout.decode("utf-8", errors="replace").strip()
 
-    async def _call_gemini(self, model: str, prompt: str, system: str, timeout: float) -> str:
-        api_key = self.config.resolve_secret("gemini_api_key", "GEMINI_API_KEY")
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY not configured")
+    async def _call_gemini(self, api_key: str, model: str, prompt: str, system: str, timeout: float) -> str:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         payload = {
             "system_instruction": {"parts": [{"text": system}]},
@@ -222,8 +208,6 @@ class ModelRouter:
         system: str,
         timeout: float,
     ) -> str:
-        if not api_key:
-            raise RuntimeError("API key not configured")
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 f"{base_url.rstrip('/')}/chat/completions",
@@ -240,10 +224,7 @@ class ModelRouter:
             data = resp.json()
         return data["choices"][0]["message"]["content"].strip()
 
-    async def _call_anthropic(self, model: str, prompt: str, system: str, timeout: float) -> str:
-        api_key = self.config.resolve_secret("anthropic_api_key", "ANTHROPIC_API_KEY")
-        if not api_key:
-            raise RuntimeError("ANTHROPIC_API_KEY not configured")
+    async def _call_anthropic(self, api_key: str, model: str, prompt: str, system: str, timeout: float) -> str:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
                 "https://api.anthropic.com/v1/messages",
@@ -286,5 +267,5 @@ class ModelRouter:
         clean = prompt.strip()
         return (
             f"Processed locally via Strata Offline Core: \"{clean}\". "
-            "Connect a BYO CLI subscription (claude/codex/gemini), local Ollama model, or API key in Providers for generative reasoning."
+            "Connect a BYO CLI subscription (claude/codex/gemini), local Ollama model, or API keys in Providers for generative reasoning."
         )
