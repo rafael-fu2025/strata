@@ -1,16 +1,16 @@
-/* Strata — De-slopified Industrial Precision Design System
+/* Strata — Industrial Precision Design System + Custom Component Primitives
  *
  * Strict constraints:
  * - Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 px only
  * - Type scale: 12 / 14 / 18 px (Space Grotesk + IBM Plex Mono, tabular-nums)
- * - Surface tokens: warm matte ink (#111214 / #17191c), bone text (#ecebe6), single copper-amber accent (#d9944a)
- * - Zero gradients, zero nested cards, zero decorative glows, zero duplicate readouts
+ * - Custom primitives: StrataSelect, StrataMenu, StrataTooltip, Precision Range Sliders, Thin Scrollbars
  */
 
 :root {
   --bg: #111214;
   --surface: #17191c;
   --surface-raised: #1e2126;
+  --surface-popover: #1b1e23;
   --line: #272a30;
   --line-strong: #3a3f48;
   --ink: #ecebe6;
@@ -35,7 +35,16 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--line-strong); }
+*::-webkit-scrollbar-thumb:hover { background: var(--ink-muted); }
 
 html, body {
   margin: 0;
@@ -70,10 +79,19 @@ body {
 }
 
 .brand-cluster {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
   user-select: none;
+}
+
+.brand-cluster:hover {
+  border-color: var(--line);
+  background: var(--surface-raised);
 }
 
 .live-dot {
@@ -126,7 +144,6 @@ body {
   gap: var(--sp-2);
 }
 
-/* Execution progress hairline */
 .bar-progress {
   position: absolute;
   left: 0;
@@ -160,7 +177,6 @@ body {
 /* --- Inputs & Controls --- */
 input[type="text"],
 input[type="password"],
-select,
 textarea {
   width: 100%;
   background: var(--bg);
@@ -173,9 +189,26 @@ textarea {
   transition: border-color 140ms var(--ease-out);
 }
 
-input:focus, select:focus, textarea:focus {
-  border-color: var(--accent);
+input:focus, textarea:focus { border-color: var(--accent); }
+
+.secret-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
+
+.secret-shell input { padding-right: 56px; }
+
+.secret-toggle {
+  position: absolute;
+  right: var(--sp-1);
+  border: none;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.secret-toggle:hover { color: var(--ink); }
 
 button {
   font-family: var(--font-mono);
@@ -216,6 +249,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-color: var(--line-strong);
 }
 
+.btn-kebab {
+  border-color: transparent;
+  color: var(--ink-muted);
+  padding: var(--sp-1) var(--sp-2);
+  letter-spacing: 0.12em;
+}
+
+.btn-kebab:hover {
+  border-color: var(--line);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
 .btn-stop {
   border-color: var(--line);
   color: var(--danger);
@@ -243,6 +289,297 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   background: var(--accent);
   color: var(--bg);
 }
+
+/* --- Custom Primitive 1: StrataSelect Dropdown --- */
+.st-select {
+  position: relative;
+  width: 100%;
+}
+
+.st-select-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-sans);
+  font-size: var(--t-md);
+  color: var(--ink);
+  text-align: left;
+}
+
+.st-select.open .st-select-trigger,
+.st-select-trigger:hover {
+  border-color: var(--line-strong);
+}
+
+.st-select.open .st-select-trigger { border-color: var(--accent); }
+
+.st-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-select-caret {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--ink-muted);
+  border-bottom: 1.5px solid var(--ink-muted);
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 180ms var(--ease-out);
+  flex-shrink: 0;
+}
+
+.st-select.open .st-select-caret {
+  transform: rotate(225deg) translateY(-1px);
+  border-color: var(--accent);
+}
+
+.st-select-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--sp-1);
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+
+.st-select-popover.flip-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+  transform: translateY(4px);
+}
+
+.st-select.open .st-select-popover {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.st-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  border: none;
+  padding: var(--sp-2) var(--sp-2);
+  font-family: var(--font-sans);
+  font-size: var(--t-sm);
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+}
+
+.st-select-option:hover,
+.st-select-option.focused {
+  background: var(--surface-raised);
+  border: none;
+}
+
+.st-select-option.selected { color: var(--accent); }
+
+.st-opt-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-opt-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+.st-opt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  flex-shrink: 0;
+}
+
+.st-opt-dot.ready { background: var(--ok); }
+
+.st-opt-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.st-opt-check {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+/* --- Custom Primitive 2: StrataMenu Popover --- */
+.st-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 188px;
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  padding: var(--sp-1);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+
+.st-menu.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.st-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  border: none;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-sans);
+  font-size: var(--t-sm);
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+}
+
+.st-menu-item:hover,
+.st-menu-item:focus-visible {
+  background: var(--surface-raised);
+  outline: none;
+  border: none;
+}
+
+.st-menu-item.danger { color: var(--danger); }
+.st-menu-item.danger:hover { background: rgba(212, 91, 86, 0.12); }
+
+.st-menu-item kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+}
+
+.st-menu-divider {
+  height: 1px;
+  background: var(--line);
+  margin: var(--sp-1) 0;
+}
+
+/* --- Custom Primitive 3: StrataTooltip --- */
+.st-tooltip {
+  position: fixed;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--surface-popover);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.st-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.st-tooltip kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  padding: 0 4px;
+}
+
+/* --- Custom Primitive 4: Precision Range Sliders with Zero Detent --- */
+.range-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+.range-shell::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 1px;
+  height: 10px;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--line-strong);
+  outline: none;
+  margin: 0;
+  position: relative;
+  z-index: 1;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 8px;
+  height: 16px;
+  background: var(--ink);
+  border: 1px solid var(--bg);
+  cursor: ew-resize;
+  transition: background 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  background: var(--accent);
+  transform: scaleY(1.1);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 8px;
+  height: 16px;
+  border-radius: 0;
+  background: var(--ink);
+  border: 1px solid var(--bg);
+  cursor: ew-resize;
+}
+
+input[type="range"]::-moz-range-thumb:hover { background: var(--accent); }
 
 /* Segmented Mechanical Safe / YOLO Switch */
 .segmented {
@@ -383,11 +720,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 
 /* 1. Control Workspace */
-.control-layout {
-  display: flex;
-  flex: 1;
-  overflow: hidden;
-}
+.control-layout { display: flex; flex: 1; overflow: hidden; }
 
 .control-main {
   flex: 1;
@@ -427,11 +760,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .msg-row.user .msg-speaker { color: var(--accent); }
 .msg-row.assistant .msg-speaker { color: var(--ink); }
-
-.msg-body {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
+.msg-body { white-space: pre-wrap; word-break: break-word; }
 
 .confirm-banner {
   width: 100%;
@@ -447,10 +776,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   animation: rowEnter 200ms var(--ease-out);
 }
 
-.confirm-title {
-  font-weight: 500;
-  margin-bottom: var(--sp-1);
-}
+.confirm-title { font-weight: 500; margin-bottom: var(--sp-1); }
 
 /* Collapsible Decision 2 Inspector Drawer */
 .inspector-drawer {
@@ -464,11 +790,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   transition: width 260ms var(--ease-out), opacity 200ms var(--ease-out);
 }
 
-.inspector-drawer.open {
-  width: 360px;
-  opacity: 1;
-  border-left-width: 1px;
-}
+.inspector-drawer.open { width: 360px; opacity: 1; border-left-width: 1px; }
 
 .drawer-head, .rail-head {
   display: flex;
@@ -486,36 +808,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   color: var(--ink);
 }
 
-.drawer-body {
-  padding: var(--sp-4);
-  overflow-y: auto;
-  flex: 1;
-}
-
-.metric-row {
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.metric-top {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--t-sm);
-  margin-bottom: var(--sp-1);
-}
-
-.meter-track {
-  height: 3px;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.meter-fill {
-  height: 100%;
-  background: var(--ok);
-  transition: width 320ms var(--ease-out);
-}
-
+.drawer-body { padding: var(--sp-4); overflow-y: auto; flex: 1; }
+.metric-row { padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.metric-top { display: flex; justify-content: space-between; font-size: var(--t-sm); margin-bottom: var(--sp-1); }
+.meter-track { height: 3px; background: var(--line); overflow: hidden; }
+.meter-fill { height: 100%; background: var(--ok); transition: width 320ms var(--ease-out); }
 .meter-fill.warn { background: var(--accent); }
 .meter-fill.danger { background: var(--danger); }
 
@@ -524,12 +821,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .status-fail { color: var(--danger); }
 
 /* 2. Studio Darkroom */
-.studio-layout {
-  display: grid;
-  grid-template-columns: 1fr 280px;
-  flex: 1;
-  overflow: hidden;
-}
+.studio-layout { display: grid; grid-template-columns: 1fr 280px; flex: 1; overflow: hidden; }
 
 .studio-canvas-col {
   display: flex;
@@ -557,44 +849,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   transition: opacity 200ms var(--ease-out), filter 80ms linear;
 }
 
-.studio-rail {
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-}
+.studio-rail { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; }
+.sliders-list { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); flex: 1; }
+.slider-row { display: flex; flex-direction: column; gap: var(--sp-1); }
+.slider-meta { display: flex; justify-content: space-between; font-size: var(--t-sm); }
+.rail-foot { padding: var(--sp-4); border-top: 1px solid var(--line); }
 
-.sliders-list {
-  padding: var(--sp-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-  flex: 1;
-}
-
-.slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.slider-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--t-sm);
-}
-
-input[type="range"] {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
-.rail-foot {
-  padding: var(--sp-4);
-  border-top: 1px solid var(--line);
-}
-
-/* 3. Research & 6. Voice Lab Editorial Measure */
+/* 3. Research & 6. Voice Lab */
 .editorial-col {
   width: 100%;
   max-width: 760px;
@@ -604,10 +865,7 @@ input[type="range"] {
   flex: 1;
 }
 
-.inline-form {
-  display: flex;
-  gap: var(--sp-2);
-}
+.inline-form { display: flex; gap: var(--sp-2); }
 
 .research-doc {
   padding: var(--sp-6) 0;
@@ -615,19 +873,15 @@ input[type="range"] {
   animation: rowEnter 200ms var(--ease-out);
 }
 
-.research-doc h3 {
-  margin: 0 0 var(--sp-1) 0;
-  font-size: var(--t-lg);
-  font-weight: 500;
+.research-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
 
-.research-doc a {
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: var(--t-sm);
-  text-decoration: none;
-}
-
+.research-doc h3 { margin: 0 0 var(--sp-1) 0; font-size: var(--t-lg); font-weight: 500; }
+.research-doc a { color: var(--accent); font-family: var(--font-mono); font-size: var(--t-sm); text-decoration: none; }
 .research-md {
   margin-top: var(--sp-3);
   font-family: var(--font-mono);
@@ -639,27 +893,11 @@ input[type="range"] {
 }
 
 /* 4. Workflows & Memory Ledger */
-.ledger-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  flex: 1;
-  overflow: hidden;
-}
-
-.ledger-col {
-  padding: var(--sp-6);
-  overflow-y: auto;
-}
-
+.ledger-grid { display: grid; grid-template-columns: 1fr 1fr; flex: 1; overflow: hidden; }
+.ledger-col { padding: var(--sp-6); overflow-y: auto; }
 .border-left { border-left: 1px solid var(--line); }
 .border-top { border-top: 1px solid var(--line); padding-top: var(--sp-6); margin-top: var(--sp-6); }
-
-.col-heading {
-  margin: 0 0 var(--sp-4) 0;
-  font-size: var(--t-lg);
-  font-weight: 500;
-}
-
+.col-heading { margin: 0 0 var(--sp-4) 0; font-size: var(--t-lg); font-weight: 500; }
 .col-heading.spaced { margin-top: var(--sp-6); }
 
 .list-row {
@@ -674,11 +912,7 @@ input[type="range"] {
 
 .list-row-title { font-weight: 500; }
 .list-row-sub { color: var(--ink-muted); font-size: var(--t-sm); }
-
-.row-actions {
-  display: flex;
-  gap: var(--sp-2);
-}
+.row-actions { display: flex; gap: var(--sp-2); align-items: center; }
 
 /* 5. Providers & Privacy Settings */
 .settings-col {
@@ -690,26 +924,10 @@ input[type="range"] {
   flex: 1;
 }
 
-.field-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-4);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.field span {
-  font-size: var(--t-sm);
-  color: var(--ink-muted);
-}
-
-.form-actions {
-  margin-top: var(--sp-4);
-}
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
+.field { display: flex; flex-direction: column; gap: var(--sp-1); }
+.field > span { font-size: var(--t-sm); color: var(--ink-muted); }
+.form-actions { margin-top: var(--sp-4); }
 
 /* 6. Voice Lab */
 .lab-header {
@@ -722,11 +940,7 @@ input[type="range"] {
   margin-bottom: var(--sp-4);
 }
 
-.empty-note, .muted-copy {
-  color: var(--ink-muted);
-  font-size: var(--t-sm);
-  margin: var(--sp-1) 0;
-}
+.empty-note, .muted-copy { color: var(--ink-muted); font-size: var(--t-sm); margin: var(--sp-1) 0; }
 
 /* Non-blocking Toast */
 .toast-region {

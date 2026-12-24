@@ -12,10 +12,18 @@
 <body>
   <!-- Unified Command Bar -->
   <header class="command-bar" id="commandBar">
-    <div class="brand-cluster" title="Local WebSocket status">
+    <button
+      type="button"
+      class="brand-cluster"
+      id="systemMenuBtn"
+      aria-haspopup="menu"
+      data-tip="Strata system menu"
+      data-kbd="Menu"
+    >
       <span class="live-dot" id="wsDot" aria-label="Connection status"></span>
       <span class="wordmark">STRATA</span>
-    </div>
+      <span class="st-select-caret" aria-hidden="true"></span>
+    </button>
 
     <form class="command-form" id="commandForm">
       <div class="input-shell">
@@ -28,50 +36,59 @@
         />
         <kbd class="key-hint" aria-hidden="true">/</kbd>
       </div>
-      <button type="button" class="btn-icon" id="voiceBtn" title="Toggle full-duplex voice (barge-in enabled)">
+      <button
+        type="button"
+        class="btn-icon"
+        id="voiceBtn"
+        data-tip="Toggle full-duplex voice (barge-in enabled)"
+      >
         <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span id="voiceBtnLabel">Voice</span>
       </button>
-      <button type="submit" class="btn-primary" id="runBtn">Run</button>
+      <button type="submit" class="btn-primary" id="runBtn" data-tip="Execute command" data-kbd="Enter">Run</button>
     </form>
 
     <div class="bar-controls">
-      <!-- Single mechanical Safe / YOLO segmented control (no duplicate mode text) -->
-      <div class="segmented" id="modeSwitch" role="group" aria-label="Execution safety mode">
+      <div
+        class="segmented"
+        id="modeSwitch"
+        role="group"
+        aria-label="Execution safety mode"
+        data-tip="Safe holds risky clicks; YOLO runs without confirmation"
+      >
         <span class="segmented-thumb" id="modeThumb" aria-hidden="true"></span>
         <button type="button" class="seg-btn active" data-mode="safety">Safe</button>
         <button type="button" class="seg-btn" data-mode="yolo">YOLO</button>
       </div>
 
-      <button type="button" class="btn-stop" id="stopBtn" title="Press Escape twice to hard-stop">
+      <button type="button" class="btn-stop" id="stopBtn" data-tip="Emergency hard stop" data-kbd="Esc ×2">
         Stop <kbd>Esc×2</kbd>
       </button>
-      <button type="button" class="btn-resume hidden" id="resumeBtn">Resume</button>
+      <button type="button" class="btn-resume hidden" id="resumeBtn" data-tip="Resume desktop execution">Resume</button>
     </div>
 
-    <!-- Subtle execution progress hairline -->
     <div class="bar-progress" id="barProgress" aria-hidden="true"></div>
   </header>
 
   <!-- Primary Navigation with Sliding Hairline Indicator -->
   <nav class="console-nav" role="tablist" id="consoleNav">
-    <button class="nav-tab active" data-tab="control" role="tab" aria-selected="true">Control</button>
-    <button class="nav-tab" data-tab="studio" role="tab" aria-selected="false">Studio</button>
-    <button class="nav-tab" data-tab="research" role="tab" aria-selected="false">Research</button>
-    <button class="nav-tab" data-tab="workflows" role="tab" aria-selected="false">Workflows</button>
-    <button class="nav-tab" data-tab="providers" role="tab" aria-selected="false">Providers</button>
-    <button class="nav-tab" data-tab="voicelab" role="tab" aria-selected="false">Voice Lab</button>
+    <button class="nav-tab active" data-tab="control" role="tab" aria-selected="true" data-tip="Command stream" data-kbd="Alt+1">Control</button>
+    <button class="nav-tab" data-tab="studio" role="tab" aria-selected="false" data-tip="Image darkroom & adjustments" data-kbd="Alt+2">Studio</button>
+    <button class="nav-tab" data-tab="research" role="tab" aria-selected="false" data-tip="Firecrawl clean Markdown" data-kbd="Alt+3">Research</button>
+    <button class="nav-tab" data-tab="workflows" role="tab" aria-selected="false" data-tip="Saved skills & reminders" data-kbd="Alt+4">Workflows</button>
+    <button class="nav-tab" data-tab="providers" role="tab" aria-selected="false" data-tip="Models, voice & privacy" data-kbd="Alt+5">Providers</button>
+    <button class="nav-tab" data-tab="voicelab" role="tab" aria-selected="false" data-tip="Autonomous voice test runner" data-kbd="Alt+6">Voice Lab</button>
     <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
 
     <div class="nav-spacer"></div>
-    <button type="button" class="btn-quiet" id="inspectorToggleBtn" title="Toggle Decision 2 Inspector">
+    <button type="button" class="btn-quiet" id="inspectorToggleBtn" data-tip="Toggle Decision 2 Telemetry Drawer">
       Inspector
     </button>
   </nav>
 
   <!-- Workspace Surfaces -->
   <main class="workspace">
-    <!-- 1. CONTROL: Focused editorial stream + collapsible Decision 2 drawer -->
+    <!-- 1. CONTROL -->
     <section class="panel active" id="tab-control">
       <div class="control-layout">
         <div class="control-main">
@@ -92,7 +109,7 @@
         <aside class="inspector-drawer" id="inspectorDrawer" aria-label="Decision 2 Pre-Click Telemetry">
           <div class="drawer-head">
             <span class="drawer-title">Decision 2 Gate</span>
-            <button type="button" class="btn-quiet" id="inspectorCloseBtn" aria-label="Close inspector">Close</button>
+            <button type="button" class="btn-quiet" id="inspectorCloseBtn">Close</button>
           </div>
           <div class="drawer-body" id="telemetryView">
             <p class="empty-note">Pre-click 5-question scores appear here when a desktop click is evaluated.</p>
@@ -101,7 +118,7 @@
       </div>
     </section>
 
-    <!-- 2. STUDIO: Asymmetric darkroom stage + 280px precision adjustment rail -->
+    <!-- 2. STUDIO -->
     <section class="panel" id="tab-studio">
       <div class="studio-layout">
         <div class="studio-canvas-col">
@@ -118,28 +135,28 @@
         <aside class="studio-rail">
           <div class="rail-head">
             <span class="drawer-title">Adjustments</span>
-            <button type="button" class="btn-quiet" id="studioResetBtn">Reset</button>
+            <button type="button" class="btn-quiet" id="studioResetBtn" data-tip="Reset all controls to 0.00">Reset</button>
           </div>
           <div class="sliders-list" id="studioSliders">
-            <label class="slider-row">
+            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
               <div class="slider-meta"><span>Warmth</span><span class="num" id="val-warmth">0.00</span></div>
-              <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="warmth" />
+              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="warmth" /></div>
             </label>
-            <label class="slider-row">
+            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
               <div class="slider-meta"><span>Exposure</span><span class="num" id="val-exposure">0.00</span></div>
-              <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="exposure" />
+              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="exposure" /></div>
             </label>
-            <label class="slider-row">
+            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
               <div class="slider-meta"><span>Contrast</span><span class="num" id="val-contrast">0.00</span></div>
-              <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="contrast" />
+              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="contrast" /></div>
             </label>
-            <label class="slider-row">
+            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
               <div class="slider-meta"><span>Saturation</span><span class="num" id="val-saturation">0.00</span></div>
-              <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="saturation" />
+              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="saturation" /></div>
             </label>
-            <label class="slider-row">
+            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
               <div class="slider-meta"><span>Sharpness</span><span class="num" id="val-sharpness">0.00</span></div>
-              <input type="range" min="-1" max="1" step="0.05" value="0" data-adj="sharpness" />
+              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="sharpness" /></div>
             </label>
           </div>
           <div class="rail-foot">
@@ -149,7 +166,7 @@
       </div>
     </section>
 
-    <!-- 3. RESEARCH: Editorial 72ch single-column reader -->
+    <!-- 3. RESEARCH -->
     <section class="panel" id="tab-research">
       <div class="editorial-col">
         <form class="inline-form" id="researchForm">
@@ -162,7 +179,7 @@
       </div>
     </section>
 
-    <!-- 4. WORKFLOWS & MEMORY: Balanced ledger -->
+    <!-- 4. WORKFLOWS & MEMORY -->
     <section class="panel" id="tab-workflows">
       <div class="ledger-grid">
         <div class="ledger-col">
@@ -176,33 +193,24 @@
       </div>
     </section>
 
-    <!-- 5. PROVIDERS & PRIVACY: Focused single-column settings ledger -->
+    <!-- 5. PROVIDERS & PRIVACY -->
     <section class="panel" id="tab-providers">
       <div class="settings-col">
         <form class="settings-group" id="configForm">
           <h2 class="col-heading">Intelligence &amp; Voice Routing</h2>
           <div class="field-grid">
-            <label class="field">
+            <div class="field">
               <span>Primary Model / BYO CLI</span>
-              <select id="cfgProvider"></select>
-            </label>
-            <label class="field">
+              <div id="cfgProviderMount"></div>
+            </div>
+            <div class="field">
               <span>Decision Layer</span>
-              <select id="cfgDecision">
-                <option value="gemini-decision-2">Gemini Decision 2 (v1beta/decisions)</option>
-                <option value="openai-decision">OpenAI Decision API</option>
-                <option value="local">Local Heuristic (Offline)</option>
-              </select>
-            </label>
-            <label class="field">
+              <div id="cfgDecisionMount"></div>
+            </div>
+            <div class="field">
               <span>Full-Duplex Voice</span>
-              <select id="cfgVoice">
-                <option value="fish-live-3">Fish Audio Live 3 (~186ms)</option>
-                <option value="fish-realtime">Fish Realtime (realtime-1-mini)</option>
-                <option value="gemini-live">Gemini Live Duplex</option>
-                <option value="browser">Browser Web Speech</option>
-              </select>
-            </label>
+              <div id="cfgVoiceMount"></div>
+            </div>
             <label class="field">
               <span>Ollama Endpoint</span>
               <input type="text" id="keyOllama" placeholder="http://127.0.0.1:11434" />
@@ -211,11 +219,41 @@
 
           <h2 class="col-heading spaced">API Keys</h2>
           <div class="field-grid">
-            <label class="field"><span>GEMINI_API_KEY</span><input type="password" id="keyGemini" placeholder="Unchanged if blank" /></label>
-            <label class="field"><span>FISH_API_KEY</span><input type="password" id="keyFish" placeholder="Unchanged if blank" /></label>
-            <label class="field"><span>FIRECRAWL_API_KEY</span><input type="password" id="keyFirecrawl" placeholder="Unchanged if blank" /></label>
-            <label class="field"><span>OPENAI_API_KEY</span><input type="password" id="keyOpenai" placeholder="Unchanged if blank" /></label>
-            <label class="field"><span>ANTHROPIC_API_KEY</span><input type="password" id="keyAnthropic" placeholder="Unchanged if blank" /></label>
+            <label class="field">
+              <span>GEMINI_API_KEY</span>
+              <div class="secret-shell">
+                <input type="password" id="keyGemini" placeholder="Unchanged if blank" />
+                <button type="button" class="secret-toggle">Show</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>FISH_API_KEY</span>
+              <div class="secret-shell">
+                <input type="password" id="keyFish" placeholder="Unchanged if blank" />
+                <button type="button" class="secret-toggle">Show</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>FIRECRAWL_API_KEY</span>
+              <div class="secret-shell">
+                <input type="password" id="keyFirecrawl" placeholder="Unchanged if blank" />
+                <button type="button" class="secret-toggle">Show</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>OPENAI_API_KEY</span>
+              <div class="secret-shell">
+                <input type="password" id="keyOpenai" placeholder="Unchanged if blank" />
+                <button type="button" class="secret-toggle">Show</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>ANTHROPIC_API_KEY</span>
+              <div class="secret-shell">
+                <input type="password" id="keyAnthropic" placeholder="Unchanged if blank" />
+                <button type="button" class="secret-toggle">Show</button>
+              </div>
+            </label>
           </div>
 
           <div class="form-actions">
@@ -247,7 +285,7 @@
       </div>
     </section>
 
-    <!-- 6. VOICE LAB: Focused autonomous self-test console -->
+    <!-- 6. VOICE LAB -->
     <section class="panel" id="tab-voicelab">
       <div class="editorial-col">
         <div class="lab-header">
@@ -264,9 +302,9 @@
     </section>
   </main>
 
-  <!-- Non-blocking Toast Region -->
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 
+  <script src="/static/components.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

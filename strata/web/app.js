@@ -9,6 +9,7 @@ const state = {
   listening: false,
   lastEscTs: 0,
   busy: false,
+  selects: {},
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -74,11 +75,30 @@ function setInspectorOpen(open) {
   $("#inspectorDrawer").classList.toggle("open", open);
 }
 
+function initCustomSelects() {
+  const { StrataSelect } = window.StrataUI;
+  state.selects.provider = new StrataSelect($("#cfgProviderMount"));
+  state.selects.decision = new StrataSelect($("#cfgDecisionMount"));
+  state.selects.voice = new StrataSelect($("#cfgVoiceMount"));
+
+  state.selects.decision.setOptions([
+    { value: "gemini-decision-2", label: "Gemini Decision 2", meta: "v1beta" },
+    { value: "openai-decision", label: "OpenAI Decision API", meta: "cloud" },
+    { value: "local", label: "Local Heuristic", meta: "offline" },
+  ]);
+
+  state.selects.voice.setOptions([
+    { value: "fish-live-3", label: "Fish Audio Live 3", meta: "~186ms" },
+    { value: "fish-realtime", label: "Fish Realtime", meta: "s2s" },
+    { value: "gemini-live", label: "Gemini Live Duplex", meta: "google" },
+    { value: "browser", label: "Browser Web Speech", meta: "local" },
+  ]);
+}
+
 function renderState(data) {
   state.data = data;
   const cfg = data.config;
 
-  // Connection + safety live dot
   const dot = $("#wsDot");
   dot.classList.remove("connected", "paused", "stopped");
   if (data.safety.hard_stopped) {
@@ -90,12 +110,10 @@ function renderState(data) {
   }
   $("#resumeBtn").classList.toggle("hidden", !data.safety.paused && !data.safety.hard_stopped);
 
-  // Segmented Safe / YOLO switch
   const sw = $("#modeSwitch");
   sw.classList.toggle("yolo", cfg.mode === "yolo");
   $$(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === cfg.mode));
 
-  // Chat history
   const stream = $("#chatStream");
   stream.innerHTML = "";
   if (!(data.history || []).length) {
@@ -104,14 +122,14 @@ function renderState(data) {
     (data.history || []).forEach((m) => appendMessage(m.role, m.content, m.route || ""));
   }
 
-  // Workflows
+  // Workflows with custom overflow menu
   const wfEl = $("#workflowsList");
   if (!data.workflows.length) {
     wfEl.innerHTML = `<p class="empty-note">No saved workflows yet. Say "save this workflow as ..." after any task.</p>`;
   } else {
     wfEl.innerHTML = data.workflows
       .map(
-        (w) => `
+        (w, i) => `
       <div class="list-row">
         <div>
           <div class="list-row-title">${escapeHtml(w.name)}</div>
@@ -119,65 +137,124 @@ function renderState(data) {
         </div>
         <div class="row-actions">
           <button class="btn-quiet" onclick="runCommand('run ${escapeHtml(w.name)}')">Replay</button>
-          <button class="btn-quiet" onclick="deleteWorkflow('${w.id}')">Delete</button>
+          <button class="btn-kebab" data-wf-menu="${i}" data-tip="Workflow actions" aria-haspopup="menu">···</button>
         </div>
       </div>`
       )
       .join("");
+    wfEl.querySelectorAll("[data-wf-menu]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const wf = data.workflows[Number(btn.dataset.wfMenu)];
+        window.StrataUI.openMenu(btn, [
+          { label: "Replay workflow", kbd: "Run", onSelect: () => runCommand(`run ${wf.name}`) },
+          {
+            label: "Copy trigger phrase",
+            onSelect: () => {
+              navigator.clipboard?.writeText(`run ${wf.name}`);
+              showToast("Copied trigger phrase");
+            },
+          },
+          { divider: true },
+          { label: "Delete workflow", danger: true, onSelect: () => deleteWorkflow(wf.id) },
+        ]);
+      });
+    });
   }
 
-  // Memories
+  // Memories with custom overflow menu
   const memEl = $("#memoriesList");
   if (!data.memories.length) {
     memEl.innerHTML = `<p class="empty-note">No memories or reminders stored yet.</p>`;
   } else {
     memEl.innerHTML = data.memories
       .map(
-        (m) => `
+        (m, i) => `
       <div class="list-row">
         <div>
           <div class="list-row-title">${escapeHtml(m.content)}</div>
           <div class="list-row-sub">${escapeHtml(m.category)}${m.due_at ? ` · ${escapeHtml(m.due_at)}` : ""}</div>
         </div>
-        <button class="btn-quiet" onclick="deleteMemory('${m.id}')">Delete</button>
+        <button class="btn-kebab" data-mem-menu="${i}" data-tip="Memory actions" aria-haspopup="menu">···</button>
       </div>`
       )
       .join("");
+    memEl.querySelectorAll("[data-mem-menu]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const mem = data.memories[Number(btn.dataset.memMenu)];
+        window.StrataUI.openMenu(btn, [
+          {
+            label: "Copy memory text",
+            onSelect: () => {
+              navigator.clipboard?.writeText(mem.content);
+              showToast("Copied to clipboard");
+            },
+          },
+          { divider: true },
+          { label: "Delete memory", danger: true, onSelect: () => deleteMemory(mem.id) },
+        ]);
+      });
+    });
   }
 
-  // Research
+  // Research with custom overflow menu
   const resEl = $("#researchList");
   if (!data.research.length) {
     resEl.innerHTML = `<p class="empty-note">Pulled Firecrawl pages appear here without cookie banners.</p>`;
   } else {
     resEl.innerHTML = data.research
       .map(
-        (r) => `
+        (r, i) => `
       <article class="research-doc">
-        <h3>${escapeHtml(r.title)}</h3>
-        <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a>
-        <span class="num"> · ${escapeHtml(r.source)}</span>
+        <div class="research-head">
+          <div>
+            <h3>${escapeHtml(r.title)}</h3>
+            <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a>
+            <span class="num"> · ${escapeHtml(r.source)}</span>
+          </div>
+          <button class="btn-kebab" data-res-menu="${i}" data-tip="Document actions" aria-haspopup="menu">···</button>
+        </div>
         <pre class="research-md">${escapeHtml(r.markdown)}</pre>
       </article>`
       )
       .join("");
+    resEl.querySelectorAll("[data-res-menu]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const doc = data.research[Number(btn.dataset.resMenu)];
+        window.StrataUI.openMenu(btn, [
+          {
+            label: "Copy Markdown",
+            onSelect: () => {
+              navigator.clipboard?.writeText(doc.markdown);
+              showToast("Markdown copied");
+            },
+          },
+          {
+            label: "Open source URL",
+            onSelect: () => window.open(doc.url, "_blank", "noopener"),
+          },
+        ]);
+      });
+    });
   }
 
-  // Studio
-  if (data.studio.length) {
-    renderStudioAsset(data.studio[0]);
-  }
+  if (data.studio.length) renderStudioAsset(data.studio[0]);
 
-  // Providers form
-  const sel = $("#cfgProvider");
-  sel.innerHTML = data.providers
-    .map(
-      (p) =>
-        `<option value="${escapeHtml(p.id)}" ${p.id === cfg.active_provider ? "selected" : ""}>${escapeHtml(p.label)} (${p.available ? "ready" : "unset"})</option>`
-    )
-    .join("");
-  $("#cfgDecision").value = cfg.decision_backend;
-  $("#cfgVoice").value = cfg.voice_provider;
+  // Hydrate custom StrataSelect dropdowns
+  state.selects.provider.setOptions(
+    data.providers.map((p) => ({
+      value: p.id,
+      label: p.label,
+      status: p.available,
+      meta: p.kind === "cli_subscription" ? "CLI" : p.kind,
+    })),
+    cfg.active_provider
+  );
+  state.selects.decision.setValue(cfg.decision_backend, true);
+  state.selects.voice.setValue(cfg.voice_provider, true);
+
   $("#keyOllama").value = cfg.secrets.ollama_base_url || "http://127.0.0.1:11434";
   $("#privacyWindows").value = (cfg.privacy_excluded_windows || []).join("\n");
 }
@@ -248,7 +325,6 @@ function renderStudioAsset(asset) {
   const existingImg = stage.querySelector("img");
 
   if (existingImg) {
-    // Preload next lossless Pillow render before swapping to avoid flicker
     const pre = new Image();
     pre.onload = () => {
       existingImg.style.filter = "none";
@@ -318,17 +394,17 @@ async function runCommand(text, isVoice = false) {
 
 window.runCommand = runCommand;
 
-window.deleteWorkflow = async (id) => {
+async function deleteWorkflow(id) {
   await api(`/api/workflows/${id}`, { method: "DELETE" });
   showToast("Workflow deleted");
   await refreshState();
-};
+}
 
-window.deleteMemory = async (id) => {
+async function deleteMemory(id) {
   await api(`/api/memories/${id}`, { method: "DELETE" });
   showToast("Memory deleted");
   await refreshState();
-};
+}
 
 async function refreshState() {
   const data = await api("/api/state");
@@ -339,9 +415,7 @@ function connectWs() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${proto}//${location.host}/ws`);
   state.ws = ws;
-  ws.onopen = () => {
-    $("#wsDot").classList.add("connected");
-  };
+  ws.onopen = () => $("#wsDot").classList.add("connected");
   ws.onclose = () => {
     $("#wsDot").classList.remove("connected");
     setTimeout(connectWs, 2500);
@@ -391,6 +465,48 @@ function toggleVoice() {
   rec.start();
 }
 
+// System Menu (on STRATA wordmark)
+$("#systemMenuBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  window.StrataUI.openMenu($("#systemMenuBtn"), [
+    {
+      label: "Toggle Decision 2 Inspector",
+      onSelect: () => {
+        switchTab("control");
+        $("#inspectorDrawer").classList.toggle("open");
+      },
+    },
+    {
+      label: "Open Providers & Privacy",
+      kbd: "Alt+5",
+      onSelect: () => switchTab("providers"),
+    },
+    {
+      label: "Run Autonomous Voice Lab",
+      kbd: "Alt+6",
+      onSelect: () => {
+        switchTab("voicelab");
+        $("#runVoiceLabBtn").click();
+      },
+    },
+    { divider: true },
+    {
+      label: "Pause Desktop Execution",
+      onSelect: async () => {
+        await api("/api/safety/pause", { method: "POST" });
+        showToast("Execution paused");
+        await refreshState();
+      },
+    },
+    {
+      label: "Hard Stop (Esc ×2)",
+      kbd: "Esc×2",
+      danger: true,
+      onSelect: () => $("#stopBtn").click(),
+    },
+  ]);
+});
+
 // Navigation & Inspector
 $$(".nav-tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 window.addEventListener("resize", positionNavIndicator);
@@ -411,7 +527,6 @@ $("#commandForm").addEventListener("submit", async (e) => {
 
 $("#voiceBtn").addEventListener("click", toggleVoice);
 
-// Mechanical Safe / YOLO toggle
 $$(".seg-btn").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const mode = btn.dataset.mode;
@@ -457,7 +572,7 @@ $("#confirmDenyBtn").addEventListener("click", async () => {
   showToast("Action cancelled");
 });
 
-// Keyboard shortcuts: '/' focuses command bar, Esc x2 hard stops, Alt+1..6 switches tabs
+// Keyboard shortcuts
 window.addEventListener("keydown", async (e) => {
   if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
     e.preventDefault();
@@ -481,7 +596,7 @@ window.addEventListener("keydown", async (e) => {
   }
 });
 
-// Studio controls (instant CSS preview during drag + lossless Pillow commit on release)
+// Studio controls (live CSS preview + double-click reset + lossless Pillow commit)
 $("#studioGenForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const prompt = $("#studioPromptInput").value.trim();
@@ -504,6 +619,18 @@ $$("#studioSliders input[type='range']").forEach((slider) => {
     const key = slider.dataset.adj;
     $(`#val-${key}`).textContent = parseFloat(slider.value).toFixed(2);
     applyLiveStudioPreview();
+  });
+  slider.addEventListener("dblclick", async () => {
+    slider.value = "0";
+    const key = slider.dataset.adj;
+    $(`#val-${key}`).textContent = "0.00";
+    applyLiveStudioPreview();
+    if (!state.activeStudioId) return;
+    const asset = await api(`/api/studio/${state.activeStudioId}/adjust`, {
+      method: "POST",
+      body: JSON.stringify({ [key]: 0 }),
+    });
+    renderStudioAsset(asset);
   });
   slider.addEventListener("change", async () => {
     if (!state.activeStudioId) return;
@@ -543,13 +670,13 @@ $("#researchForm").addEventListener("submit", async (e) => {
   }
 });
 
-// Config form
+// Config form using custom StrataSelect values
 $("#configForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const patch = {
-    active_provider: $("#cfgProvider").value,
-    decision_backend: $("#cfgDecision").value,
-    voice_provider: $("#cfgVoice").value,
+    active_provider: state.selects.provider.getValue(),
+    decision_backend: state.selects.decision.getValue(),
+    voice_provider: state.selects.voice.getValue(),
     secrets: {
       gemini_api_key: $("#keyGemini").value,
       fish_api_key: $("#keyFish").value,
@@ -618,5 +745,7 @@ $("#runVoiceLabBtn").addEventListener("click", async () => {
 });
 
 // Boot
+initCustomSelects();
+window.StrataUI.initSecretInputs();
 connectWs();
 refreshState().then(() => requestAnimationFrame(positionNavIndicator));
