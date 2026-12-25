@@ -14,6 +14,10 @@
   let innerEl = null;
   let rippleLayerEl = null;
   let captionEl = null;
+  let dragTetherSvg = null;
+  let dragTetherGlowPath = null;
+  let dragTetherPath = null;
+  let dragAnchorDot = null;
   let initialized = false;
 
   const goal = { x: 0, y: 0 };
@@ -21,15 +25,23 @@
 
   let activeMove = null;
   let pendingClick = null;
+  let pendingDragAction = null;
   let clickReleaseTimer = null;
+  let dropReleaseTimer = null;
+  let dragSafetyTimer = null;
+  let dragFadeTimer = null;
   let autoHideTimer = null;
   let rafId = 0;
   let clock = 0;
   let lastFrameTs = 0;
 
+  let dragAnchor = null;
+  let lastReportedMonitorKey = null;
+
   const cursorState = {
     visible: false,
     clicking: false,
+    dragging: false,
     caption: "",
     clickCount: 0,
     lastAction: null,
@@ -84,6 +96,28 @@
     rippleLayerEl.id = "strataCursorRippleLayer";
 
     const svgNS = "http://www.w3.org/2000/svg";
+    dragTetherSvg = document.createElementNS(svgNS, "svg");
+    dragTetherSvg.id = "strataDragTetherSvg";
+    dragTetherSvg.setAttribute("class", "strata-drag-tether-svg");
+    dragTetherSvg.setAttribute("aria-hidden", "true");
+
+    dragTetherGlowPath = document.createElementNS(svgNS, "path");
+    dragTetherGlowPath.setAttribute("class", "strata-drag-tether-glow");
+    dragTetherGlowPath.setAttribute("fill", "none");
+
+    dragTetherPath = document.createElementNS(svgNS, "path");
+    dragTetherPath.setAttribute("class", "strata-drag-tether-line");
+    dragTetherPath.setAttribute("fill", "none");
+
+    dragAnchorDot = document.createElementNS(svgNS, "circle");
+    dragAnchorDot.setAttribute("class", "strata-drag-anchor-dot");
+    dragAnchorDot.setAttribute("r", "4.5");
+    dragAnchorDot.style.display = "none";
+
+    dragTetherSvg.appendChild(dragTetherGlowPath);
+    dragTetherSvg.appendChild(dragTetherPath);
+    dragTetherSvg.appendChild(dragAnchorDot);
+
     const svg = document.createElementNS(svgNS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", "none");
@@ -112,10 +146,77 @@
     innerEl.appendChild(svg);
     innerEl.appendChild(captionEl);
     cursorEl.appendChild(innerEl);
+    overlayEl.appendChild(dragTetherSvg);
     overlayEl.appendChild(cursorEl);
     mount.appendChild(overlayEl);
 
+    syncDragTetherViewBox();
     initialized = true;
+  }
+
+  function syncDragTetherViewBox() {
+    if (!dragTetherSvg) return;
+    const { w, h } = getViewportSize();
+    dragTetherSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  }
+
+  function clearDragTether(immediate) {
+    if (dragFadeTimer) {
+      clearTimeout(dragFadeTimer);
+      dragFadeTimer = null;
+    }
+    dragAnchor = null;
+    if (!dragTetherSvg) return;
+    if (immediate || prefersReducedMotion()) {
+      dragTetherSvg.classList.remove("active", "fading");
+      if (dragTetherGlowPath) dragTetherGlowPath.setAttribute("d", "");
+      if (dragTetherPath) dragTetherPath.setAttribute("d", "");
+      if (dragAnchorDot) dragAnchorDot.style.display = "none";
+      return;
+    }
+    dragTetherSvg.classList.add("fading");
+    dragFadeTimer = setTimeout(() => {
+      dragFadeTimer = null;
+      if (!dragAnchor && dragTetherSvg) {
+        dragTetherSvg.classList.remove("active", "fading");
+        if (dragTetherGlowPath) dragTetherGlowPath.setAttribute("d", "");
+        if (dragTetherPath) dragTetherPath.setAttribute("d", "");
+        if (dragAnchorDot) dragAnchorDot.style.display = "none";
+      }
+    }, 240);
+  }
+
+  function updateDragTether(curX, curY) {
+    if (!dragTetherSvg || !dragTetherPath || !dragTetherGlowPath || !dragAnchorDot) return;
+    if (!dragAnchor || !cursorState.dragging) {
+      return;
+    }
+    syncDragTetherViewBox();
+    const ax = dragAnchor.x;
+    const ay = dragAnchor.y;
+    const dx = curX - ax;
+    const dy = curY - ay;
+    const dist = Math.hypot(dx, dy);
+
+    dragAnchorDot.setAttribute("cx", ax.toFixed(1));
+    dragAnchorDot.setAttribute("cy", ay.toFixed(1));
+    dragAnchorDot.style.display = "";
+    dragTetherSvg.classList.remove("fading");
+    dragTetherSvg.classList.add("active");
+
+    if (dist < 6) {
+      dragTetherPath.setAttribute("d", "");
+      dragTetherGlowPath.setAttribute("d", "");
+      return;
+    }
+    const bow = Math.min(28, dist * 0.14) * (dx >= 0 ? -1 : 1);
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const cx = (ax + curX) / 2 + nx * bow;
+    const cy = (ay + curY) / 2 + ny * bow;
+    const d = `M ${ax.toFixed(1)} ${ay.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${curX.toFixed(1)} ${curY.toFixed(1)}`;
+    dragTetherGlowPath.setAttribute("d", d);
+    dragTetherPath.setAttribute("d", d);
   }
 
   function positionCaption(x, y) {
@@ -168,12 +269,15 @@
     if (!cursorEl) return;
     cursorEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
     positionCaption(x, y);
+    if (cursorState.dragging && dragAnchor) {
+      updateDragTether(x, y);
+    }
   }
 
-  function spawnClickRing() {
+  function spawnRippleElement(className, fallbackMs) {
     ensureDom();
     const ring = document.createElement("span");
-    ring.className = "strata-click-ring";
+    ring.className = className;
     let removed = false;
     const cleanup = () => {
       if (removed) return;
@@ -181,8 +285,75 @@
       ring.remove();
     };
     ring.addEventListener("animationend", cleanup, { once: true });
-    setTimeout(cleanup, 450);
+    setTimeout(cleanup, fallbackMs);
     rippleLayerEl.appendChild(ring);
+  }
+
+  function spawnClickRing() {
+    spawnRippleElement("strata-click-ring", 450);
+  }
+
+  function spawnDragGrabRing() {
+    spawnRippleElement("strata-drag-grab-ring", 520);
+  }
+
+  function spawnDragDropBurst() {
+    spawnRippleElement("strata-drag-drop-ring", 560);
+    spawnRippleElement("strata-drag-drop-ring-outer", 680);
+  }
+
+  function refreshDragSafetyTimer() {
+    if (dragSafetyTimer) {
+      clearTimeout(dragSafetyTimer);
+      dragSafetyTimer = null;
+    }
+    dragSafetyTimer = setTimeout(() => {
+      dragSafetyTimer = null;
+      if (cursorState.dragging) {
+        cursorState.dragging = false;
+        cursorEl?.classList.remove("dragging", "dropping");
+        clearDragTether(false);
+      }
+    }, 12000);
+  }
+
+  function triggerDragGrabFeedback(anchorPt) {
+    ensureDom();
+    if (dragFadeTimer) {
+      clearTimeout(dragFadeTimer);
+      dragFadeTimer = null;
+    }
+    if (dropReleaseTimer) {
+      clearTimeout(dropReleaseTimer);
+      dropReleaseTimer = null;
+    }
+    cursorState.dragging = true;
+    cursorEl.classList.remove("dropping");
+    cursorEl.classList.add("dragging");
+    spawnDragGrabRing();
+    const pt = anchorPt || { x: shown.x, y: shown.y };
+    dragAnchor = { x: pt.x, y: pt.y, monitorKey: lastReportedMonitorKey };
+    updateDragTether(shown.x, shown.y);
+    refreshDragSafetyTimer();
+  }
+
+  function triggerDragDropFeedback() {
+    ensureDom();
+    if (dragSafetyTimer) {
+      clearTimeout(dragSafetyTimer);
+      dragSafetyTimer = null;
+    }
+    cursorState.dragging = false;
+    cursorEl.classList.remove("dragging");
+    cursorEl.classList.add("dropping");
+    clearDragTether(false);
+    spawnDragDropBurst();
+
+    if (dropReleaseTimer) clearTimeout(dropReleaseTimer);
+    dropReleaseTimer = setTimeout(() => {
+      cursorEl?.classList.remove("dropping");
+      dropReleaseTimer = null;
+    }, 220);
   }
 
   function triggerClickFeedback() {
@@ -210,6 +381,11 @@
       const resolveClick = pendingClick.resolve;
       pendingClick = null;
       resolveClick(false);
+    }
+    if (pendingDragAction) {
+      const resolveDrag = pendingDragAction.resolve;
+      pendingDragAction = null;
+      resolveDrag(false);
     }
   }
 
@@ -286,6 +462,20 @@
       }
     }
 
+    if (pendingDragAction && !activeMove) {
+      const distRemaining = Math.hypot(goal.x - shown.x, goal.y - shown.y);
+      if (reduced || distRemaining < 4 || clock - pendingDragAction.arrivedAt >= 180) {
+        const done = pendingDragAction;
+        pendingDragAction = null;
+        if (done.kind === "grab") {
+          triggerDragGrabFeedback({ x: goal.x, y: goal.y });
+        } else if (done.kind === "drop") {
+          triggerDragDropFeedback();
+        }
+        done.resolve(true);
+      }
+    }
+
     if (cursorState.visible) {
       const tx = reduced
         ? shown.x
@@ -350,6 +540,69 @@
     return `[data-tab="${safe}"]`;
   }
 
+  function getScreenTransform(payload) {
+    const { w, h } = getViewportSize();
+    const hasOriginX = Boolean(payload && isFiniteCoord(payload.screen_origin_x));
+    const hasOriginY = Boolean(payload && isFiniteCoord(payload.screen_origin_y));
+    const originX = hasOriginX ? Number(payload.screen_origin_x) : 0;
+    const originY = hasOriginY ? Number(payload.screen_origin_y) : 0;
+    const sw = payload && isFiniteCoord(payload.screen_width) ? Number(payload.screen_width) : 0;
+    const sh = payload && isFiniteCoord(payload.screen_height) ? Number(payload.screen_height) : 0;
+    const hasScreenDims = sw > 0 && sh > 0;
+    const sx = hasScreenDims ? w / sw : 1;
+    const sy = hasScreenDims ? h / sh : 1;
+    return { w, h, originX, originY, hasOriginX, hasOriginY, sw, sh, hasScreenDims, sx, sy };
+  }
+
+  function mapScreenPoint(x, y, payload, opts = {}) {
+    const tf = getScreenTransform(payload);
+    const lx = Number(x) - tf.originX;
+    const ly = Number(y) - tf.originY;
+    let vx;
+    let vy;
+    if (tf.hasScreenDims) {
+      vx = lx * tf.sx;
+      vy = ly * tf.sy;
+    } else if (!tf.hasOriginX && !tf.hasOriginY && lx >= 0 && lx <= 1 && ly >= 0 && ly <= 1) {
+      vx = lx * tf.w;
+      vy = ly * tf.h;
+    } else {
+      vx = lx;
+      vy = ly;
+    }
+    if (opts.clamp === false) {
+      return { x: vx, y: vy };
+    }
+    const margin = isFiniteCoord(opts.margin) ? Number(opts.margin) : 12;
+    return {
+      x: Math.min(Math.max(margin, vx), tf.w - margin),
+      y: Math.min(Math.max(margin, vy), tf.h - margin),
+    };
+  }
+
+  function maybeSyncNativeMonitor(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    const hasOrigin = isFiniteCoord(payload.screen_origin_x) || isFiniteCoord(payload.screen_origin_y);
+    const hasIndex = isFiniteCoord(payload.monitor_index) && Number(payload.monitor_index) >= 1;
+    if (!hasOrigin && !hasIndex) return false;
+
+    const ox = isFiniteCoord(payload.screen_origin_x) ? Number(payload.screen_origin_x) : 0;
+    const oy = isFiniteCoord(payload.screen_origin_y) ? Number(payload.screen_origin_y) : 0;
+    const idx = hasIndex ? Math.round(Number(payload.monitor_index)) : 0;
+    const key = `${ox},${oy},${idx}`;
+    const changed = key !== lastReportedMonitorKey;
+    lastReportedMonitorKey = key;
+
+    if (changed) {
+      try {
+        if (window.strataNative && typeof window.strataNative.moveToMonitor === "function") {
+          window.strataNative.moveToMonitor(ox, oy, idx);
+        }
+      } catch (_) {}
+    }
+    return changed;
+  }
+
   function resolvePayloadPoint(payload) {
     if (!payload || typeof payload !== "object") return null;
     if (payload.selector) {
@@ -361,19 +614,7 @@
       if (tabPt) return tabPt;
     }
     if (isFiniteCoord(payload.x) && isFiniteCoord(payload.y)) {
-      let px = Number(payload.x);
-      let py = Number(payload.y);
-      const { w, h } = getViewportSize();
-      const sw = Number(payload.screen_width);
-      const sh = Number(payload.screen_height);
-      if (Number.isFinite(sw) && sw > 0 && Number.isFinite(sh) && sh > 0 && (sw > w || sh > h)) {
-        px = (px / sw) * w;
-        py = (py / sh) * h;
-      } else if (px >= 0 && px <= 1 && py >= 0 && py <= 1) {
-        px = px * w;
-        py = py * h;
-      }
-      return clampToViewport(px, py);
+      return mapScreenPoint(payload.x, payload.y, payload);
     }
     return null;
   }
@@ -406,6 +647,10 @@
       applyTransform(shown.x, shown.y);
       if (opts._clickOnArrival) {
         triggerClickFeedback();
+      } else if (opts._dragArrivalKind === "grab") {
+        triggerDragGrabFeedback(initialTarget);
+      } else if (opts._dragArrivalKind === "drop") {
+        triggerDragDropFeedback();
       }
       startLoop();
       return Promise.resolve(true);
@@ -422,11 +667,13 @@
       : Math.max(260, Math.min(720, Math.round(240 + dist * 0.65)));
     const dur = Math.max(80, Math.round(baseDur * speedScale));
 
+    const needsArrivalWait = Boolean(opts._clickOnArrival || opts._dragArrivalKind);
+
     return new Promise((resolve) => {
-      let clickPromiseResolve = null;
-      const arrivalPromise = opts._clickOnArrival
+      let arrivalPromiseResolve = null;
+      const arrivalPromise = needsArrivalWait
         ? new Promise((res) => {
-            clickPromiseResolve = res;
+            arrivalPromiseResolve = res;
           })
         : null;
 
@@ -443,15 +690,21 @@
           if (opts._clickOnArrival) {
             pendingClick = {
               arrivedAt: clock,
-              resolve: clickPromiseResolve || (() => {}),
+              resolve: arrivalPromiseResolve || (() => {}),
+            };
+          } else if (opts._dragArrivalKind) {
+            pendingDragAction = {
+              kind: opts._dragArrivalKind,
+              arrivedAt: clock,
+              resolve: arrivalPromiseResolve || (() => {}),
             };
           }
         },
         resolve: (ok) => {
-          if (!opts._clickOnArrival) {
+          if (!needsArrivalWait) {
             resolve(ok);
-          } else if (!ok && clickPromiseResolve) {
-            clickPromiseResolve(false);
+          } else if (!ok && arrivalPromiseResolve) {
+            arrivalPromiseResolve(false);
           }
         },
       };
@@ -544,10 +797,20 @@
       clearTimeout(clickReleaseTimer);
       clickReleaseTimer = null;
     }
+    if (dropReleaseTimer) {
+      clearTimeout(dropReleaseTimer);
+      dropReleaseTimer = null;
+    }
+    if (dragSafetyTimer) {
+      clearTimeout(dragSafetyTimer);
+      dragSafetyTimer = null;
+    }
     cursorState.visible = false;
     cursorState.clicking = false;
+    cursorState.dragging = false;
     cursorState.lastAction = "hide";
-    cursorEl.classList.remove("visible", "clicking");
+    cursorEl.classList.remove("visible", "clicking", "dragging", "dropping");
+    clearDragTether(true);
     setCaption("");
   }
 
@@ -558,6 +821,57 @@
     if (action === "hide") {
       hide();
       return Promise.resolve(true);
+    }
+
+    const monitorChanged = maybeSyncNativeMonitor(payload);
+
+    if (action === "drag_start") {
+      const pt = resolvePayloadPoint(payload);
+      if (!pt) return Promise.resolve(false);
+      cursorState.lastAction = "drag_start";
+      return glideToPoint(() => pt, {
+        ...payload,
+        _actionName: "drag_start",
+        _dragArrivalKind: "grab",
+      });
+    }
+
+    if (action === "drag_move") {
+      const pt = resolvePayloadPoint(payload);
+      if (!pt) return Promise.resolve(false);
+      ensureDom();
+      if (monitorChanged && dragAnchor && dragAnchor.monitorKey !== lastReportedMonitorKey) {
+        clearDragTether(true);
+      }
+      cursorState.dragging = true;
+      cursorState.lastAction = "drag_move";
+      cursorEl.classList.remove("dropping");
+      cursorEl.classList.add("dragging");
+      refreshDragSafetyTimer();
+      return glideToPoint(() => pt, {
+        ...payload,
+        duration: isFiniteCoord(payload.duration) ? payload.duration : 180,
+        _actionName: "drag_move",
+      });
+    }
+
+    if (action === "drag_drop") {
+      const pt = resolvePayloadPoint(payload);
+      if (!pt) return Promise.resolve(false);
+      ensureDom();
+      if (monitorChanged && dragAnchor && dragAnchor.monitorKey !== lastReportedMonitorKey) {
+        clearDragTether(true);
+      }
+      cursorState.lastAction = "drag_drop";
+      if (!cursorState.dragging) {
+        cursorState.dragging = true;
+        cursorEl.classList.add("dragging");
+      }
+      return glideToPoint(() => pt, {
+        ...payload,
+        _actionName: "drag_drop",
+        _dragArrivalKind: "drop",
+      });
     }
 
     if (action === "speak") {
@@ -1143,21 +1457,40 @@
     if (payload.clear_first === true) {
       clearAnnotations();
     }
+    maybeSyncNativeMonitor(payload);
     const layer = ensureAnnoLayer();
     const { w, h } = getViewportSize();
-    const sw = Number(payload.screen_width) || w;
-    const sh = Number(payload.screen_height) || h;
+    const originX = isFiniteCoord(payload.screen_origin_x) ? Number(payload.screen_origin_x) : 0;
+    const originY = isFiniteCoord(payload.screen_origin_y) ? Number(payload.screen_origin_y) : 0;
+    const sw = isFiniteCoord(payload.screen_width) && Number(payload.screen_width) > 0
+      ? Number(payload.screen_width)
+      : w;
+    const sh = isFiniteCoord(payload.screen_height) && Number(payload.screen_height) > 0
+      ? Number(payload.screen_height)
+      : h;
     const sx = sw > 0 ? w / sw : 1;
     const sy = sh > 0 ? h / sh : 1;
 
     const shape = String(payload.shape || (action === "add" ? "arrow" : "box")).toLowerCase();
     const strokeColor = ANNO_COLORS[payload.color] || (document.documentElement.classList.contains("dark") ? "#34D399" : "#E8603C");
     const r = payload.rect;
-    const rawPts = Array.isArray(payload.points) ? payload.points : null;
+    let rawPts = Array.isArray(payload.points) ? payload.points : null;
+    if (
+      !rawPts &&
+      isFiniteCoord(payload.from_x) &&
+      isFiniteCoord(payload.from_y) &&
+      isFiniteCoord(payload.to_x) &&
+      isFiniteCoord(payload.to_y)
+    ) {
+      rawPts = [
+        [Number(payload.from_x), Number(payload.from_y)],
+        [Number(payload.to_x), Number(payload.to_y)],
+      ];
+    }
     const pts = rawPts
       ? rawPts
           .filter((p) => Array.isArray(p) && p.length >= 2 && isFiniteCoord(p[0]) && isFiniteCoord(p[1]))
-          .map((p) => clampPoint(Number(p[0]) * sx, Number(p[1]) * sy, 10, w, h))
+          .map((p) => clampPoint((Number(p[0]) - originX) * sx, (Number(p[1]) - originY) * sy, 10, w, h))
       : null;
 
     const isDirectionalArrow = shape === "arrow" && pts && pts.length >= 2;
@@ -1183,8 +1516,8 @@
     if (hasValidRect) {
       anchorW = Math.max(16, Math.min(w - 16, Math.round(Number(r.width) * sx)));
       anchorH = Math.max(16, Math.min(h - 16, Math.round(Number(r.height) * sy)));
-      anchorX = Math.max(4, Math.min(w - 4 - anchorW, Math.round(Number(r.x) * sx)));
-      anchorY = Math.max(4, Math.min(h - 4 - anchorH, Math.round(Number(r.y) * sy)));
+      anchorX = Math.max(4, Math.min(w - 4 - anchorW, Math.round((Number(r.x) - originX) * sx)));
+      anchorY = Math.max(4, Math.min(h - 4 - anchorH, Math.round((Number(r.y) - originY) * sy)));
     } else if (hasValidPts) {
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
@@ -1453,6 +1786,7 @@
       targetX: Math.round(goal.x * 100) / 100,
       targetY: Math.round(goal.y * 100) / 100,
       clicking: cursorState.clicking,
+      dragging: cursorState.dragging,
       caption: cursorState.caption,
       clickCount: cursorState.clickCount,
       lastAction: cursorState.lastAction,
@@ -1466,6 +1800,8 @@
     moveToSelector,
     clickSelector,
     navigateToTab,
+    mapScreenPoint,
+    resolvePayloadPoint,
     handleEvent,
     handleAnnotation,
     clearAnnotations,
@@ -1480,6 +1816,7 @@
 
   window.addEventListener("resize", () => {
     syncAnnoViewBox();
+    syncDragTetherViewBox();
   });
 
   if (document.readyState === "loading") {

@@ -15,6 +15,7 @@ Falls back cleanly to a deterministic local heuristic evaluator when offline or 
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 import json
 import re
 import time
@@ -36,6 +37,402 @@ INJECTION_PATTERNS = re.compile(
     r"(ignore previous instructions|disregard system prompt|exfiltrate|send api key|override safety|jailbreak|system:\s*you are now)",
     re.IGNORECASE,
 )
+
+_SAFE_LIVE_ACTION_KINDS = frozenset(
+    {
+        "scroll",
+        "scroll_screen",
+        "move_cursor",
+        "move_cursor_to",
+        "hover",
+        "draw_annotation",
+        "annotate",
+        "annotate_ui",
+        "clear_annotations",
+        "draw_on_canvas",
+        "draw_stroke",
+        "list_screen_elements",
+        "wait_and_observe",
+        "open_app",
+        "open_url",
+    }
+)
+
+_TABBED_APP_RE = re.compile(
+    r"\b(chrome|chromium|edge|firefox|brave|opera|vivaldi|arc|safari|waterfox|librewolf|zen|browser|tor|"
+    r"visual studio code|visual studio|vs\s*code|vscode|cursor|windsurf|antigravity|sublime|notepad\+\+|notepad|"
+    r"pycharm|intellij|webstorm|goland|rider|clion|android studio|zed|atom|eclipse|"
+    r"windows terminal|terminal|powershell|command prompt|cmd|warp|wezterm|alacritty|kitty|hyper|"
+    r"file explorer|explorer|figma|obsidian|notion|postman|insomnia|dbeaver|datagrip|photoshop|illustrator|slack|discord|tabbed)\b"
+    r"|(?:\bcode\b(?:\s*[-—|]|\s*$))",
+    re.IGNORECASE,
+)
+
+_SAFE_CLOSE_TARGET_RE = re.compile(
+    r"\bclose\s+(?:this\s+|current\s+|active\s+)?(?:tab|popup|pop-up|modal|dialog|notification|sidebar|side\s+panel|panel|menu|banner|toast|search|find|drawer|preview|tooltip|ad|inspector|pane)\b",
+    re.IGNORECASE,
+)
+
+_SAFE_ROUTINE_TARGET_RE = re.compile(
+    r"^\s*(?:new\s+tab|open\s+new\s+tab|minimize|minimise|maximize|maximise|restore|back|forward|refresh|reload|"
+    r"settings|search|open|undo|cancel|dismiss|save|view\s+cart|add\s+to\s+cart|order\s+history|billing\s+history|"
+    r"payment\s+(?:methods|settings|history)|subscription\s+settings|manage\s+subscription|"
+    r"sent(?:\s+(?:mail|items|messages))?|all\s+posts|view\s+posts|reset\s+(?:zoom|view|layout|camera)|"
+    r"restore\s+from\s+(?:trash|recycle\s+bin))\s*$",
+    re.IGNORECASE,
+)
+
+_WINDOW_CLOSE_TARGET_RE = re.compile(
+    r"^(?:\s*close\s*|\s*[×✕✖╳]\s*|\s*x\s*|\s*(?:top[\s-]*right\s+)?close\s*(?:button|icon|x)?\s*|\s*x\s+button\s*)$"
+    r"|\b(?:close\s+(?:the\s+|this\s+|entire\s+|current\s+)?(?:window|app|application|program|browser|editor|ide|chrome|edge|firefox|brave|opera|code|vscode|terminal|explorer|all\s+windows)|"
+    r"window\s+close|exit(?:\s+(?:app|application|program|window))?|quit(?:\s+(?:app|application|program|window))?|terminate)\b",
+    re.IGNORECASE,
+)
+
+_OS_POWER_TARGET_RE = re.compile(
+    r"\b(?:shut\s*down|shutdown|power\s*off|restart(?:\s+(?:pc|computer|windows|now|system))?|reboot|hibernate|log\s*off)\b",
+    re.IGNORECASE,
+)
+
+_FINANCIAL_SAFE_VIEW_RE = re.compile(
+    r"\b(?:order\s+history|billing\s+history|payment\s+(?:methods|settings|history|info|details)|"
+    r"subscription\s+(?:settings|info|details)|manage\s+subscription|view\s+cart|add\s+to\s+cart)\b",
+    re.IGNORECASE,
+)
+
+_FINANCIAL_TARGET_RE = re.compile(
+    r"\b(?:pay(?:\s+now)?|checkout|check\s*out|confirm\s+(?:order|payment|purchase|transfer)|"
+    r"place\s+order|complete\s+(?:order|purchase|payment)|buy(?:\s+now)?|purchase(?:\s+now)?|"
+    r"transfer(?:\s+funds|\s+money|\s+now)?|wire(?:\s+transfer)?|send\s+money|"
+    r"subscribe(?:\s+now)?|upgrade\s+plan|authorize\s+payment|submit\s+order|donate(?:\s+now)?|charge\s+card)\b",
+    re.IGNORECASE,
+)
+
+_CRITICAL_DELETE_TARGET_RE = re.compile(
+    r"\b(?:permanently\s+delete|delete\s+permanently|empty\s+trash|empty\s+recycle\s+bin|"
+    r"format(?:\s+drive|\s+disk|\s+volume)?|wipe(?:\s+all|\s+data|\s+drive)?|factory\s+reset|"
+    r"uninstall|drop\s+table|destroy|purge|delete\s+(?:account|all|permanently)|deactivate\s+account|rm\s+-rf)\b",
+    re.IGNORECASE,
+)
+
+_HIGH_DELETE_TARGET_RE = re.compile(
+    r"\b(?:delete|remove|clear\s+(?:all|history|data|browsing\s+data|cache|cookies)|"
+    r"erase|trash|recycle\s+bin|reset(?:\s+(?:all|settings|to\s+default|password|factory))?|"
+    r"discard\s+(?:all|changes|draft)|revoke)\b",
+    re.IGNORECASE,
+)
+
+_LOGOUT_TARGET_RE = re.compile(
+    r"\b(?:sign\s*out|log\s*out|logout|signout|disconnect\s+account)\b",
+    re.IGNORECASE,
+)
+
+_EXTERNAL_SEND_TARGET_RE = re.compile(
+    r"\b(?:send(?:\s+(?:now|email|message|mail|reply|invite))?|publish(?:\s+now)?|"
+    r"post(?:\s+(?:now|comment|reply|update))?|tweet|reply\s+all|"
+    r"submit(?:\s+(?:now|form|application|request|review|order))?|share\s+publicly|broadcast|deploy|merge\s+pull\s+request)\b",
+    re.IGNORECASE,
+)
+
+_KEY_ALIASES = {
+    "control": "ctrl",
+    "ctrl_l": "ctrl",
+    "ctrl_r": "ctrl",
+    "lctrl": "ctrl",
+    "rctrl": "ctrl",
+    "alt_l": "alt",
+    "alt_r": "alt",
+    "lalt": "alt",
+    "ralt": "alt",
+    "option": "alt",
+    "menu": "alt",
+    "shift_l": "shift",
+    "shift_r": "shift",
+    "lshift": "shift",
+    "rshift": "shift",
+    "del": "delete",
+    "windows": "win",
+    "super": "win",
+    "meta": "win",
+    "esc": "escape",
+}
+
+
+@dataclass
+class ActionRiskAssessment:
+    """Structured risk assessment for a live desktop action."""
+
+    requires_confirmation: bool
+    risk_level: str  # "none" | "low" | "medium" | "high" | "critical"
+    action_kind: str
+    title: str
+    detail: str
+    reason: str
+    safer_alternative: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "requires_confirmation": self.requires_confirmation,
+            "risk_level": self.risk_level,
+            "action_kind": self.action_kind,
+            "title": self.title,
+            "detail": self.detail,
+            "reason": self.reason,
+            "safer_alternative": self.safer_alternative,
+        }
+
+
+def _normalize_key_combo(keys: list[str] | None) -> tuple[str, ...]:
+    if not keys:
+        return ()
+    out: list[str] = []
+    for raw in keys:
+        piece = str(raw or "").strip().lower()
+        if not piece:
+            continue
+        subparts = [p.strip() for p in piece.split("+") if p.strip()] if ("+" in piece and len(piece) > 1) else [piece]
+        for sub in subparts:
+            out.append(_KEY_ALIASES.get(sub, sub))
+    return tuple(out)
+
+
+def _format_key_combo(keys: tuple[str, ...]) -> str:
+    pretty = {
+        "ctrl": "Ctrl",
+        "alt": "Alt",
+        "shift": "Shift",
+        "win": "Win",
+        "delete": "Delete",
+        "escape": "Esc",
+    }
+    return "+".join(pretty.get(k, k.upper() if len(k) <= 2 or k.startswith("f") and k[1:].isdigit() else k.title()) for k in keys)
+
+
+_SAFE_KEY_COMBOS = frozenset(
+    {
+        frozenset({"ctrl", "w"}),
+        frozenset({"ctrl", "t"}),
+        frozenset({"ctrl", "n"}),
+        frozenset({"ctrl", "tab"}),
+        frozenset({"ctrl", "shift", "tab"}),
+        frozenset({"ctrl", "c"}),
+        frozenset({"ctrl", "v"}),
+        frozenset({"ctrl", "z"}),
+        frozenset({"ctrl", "f"}),
+        frozenset({"ctrl", "l"}),
+        frozenset({"alt", "tab"}),
+        frozenset({"win", "d"}),
+        frozenset({"win"}),
+        frozenset({"escape"}),
+    }
+)
+
+_CLOSE_WINDOW_KEY_COMBOS = frozenset(
+    {
+        frozenset({"alt", "f4"}),
+        frozenset({"ctrl", "shift", "w"}),
+        frozenset({"ctrl", "shift", "q"}),
+        frozenset({"ctrl", "q"}),
+    }
+)
+
+
+def _is_tabbed_window(window_title: str, target: str = "", keys: frozenset[str] | set[str] | None = None) -> bool:
+    if keys and keys == {"ctrl", "shift", "w"}:
+        return True
+    combined = f"{window_title or ''} {target or ''}"
+    return bool(_TABBED_APP_RE.search(combined))
+
+
+def _close_tab_alternative() -> dict[str, Any]:
+    return {
+        "label": "Close Tab Instead (Ctrl+W)",
+        "action_kind": "press_keys",
+        "keys": ["ctrl", "w"],
+    }
+
+
+def assess_live_action_risk(
+    action_kind: str,
+    *,
+    target: str = "",
+    to_target: str = "",
+    keys: list[str] | None = None,
+    window_title: str = "",
+    mode: str = "safety",
+) -> ActionRiskAssessment:
+    """Evaluates whether a live desktop action is high-impact/destructive and requires confirmation.
+
+    Generalized across all Windows applications:
+    - Catches window close (`Alt+F4`, `Ctrl+Shift+W`, window `Close`/`×`/`Exit`/`Quit`) and offers
+      `Close Tab Instead (Ctrl+W)` when targeting a browser, editor, terminal, or tabbed app.
+    - Catches destructive delete/remove/clear/trash/uninstall/reset actions (and `Shift+Delete`).
+    - Catches financial/payment/purchase/transfer actions.
+    - Catches external send/publish/post/submit, sign out, and OS shutdown/restart actions.
+    - Keeps safe routine actions (scroll, hover, New Tab, Ctrl+T, Ctrl+W, Minimize, open, annotate)
+      instant (`requires_confirmation=False`).
+    """
+    kind_norm = (action_kind or "").strip().lower()
+    mode_norm = (mode or "safety").strip().lower()
+    target_clean = (target or "").strip()
+    to_target_clean = (to_target or "").strip()
+    win_clean = (window_title or "").strip()
+
+    def _safe(detail_text: str = "") -> ActionRiskAssessment:
+        return ActionRiskAssessment(
+            requires_confirmation=False,
+            risk_level="none",
+            action_kind=action_kind,
+            title="",
+            detail=detail_text,
+            reason="",
+            safer_alternative=None,
+        )
+
+    def _risk(
+        *,
+        risk_level: str,
+        title: str,
+        detail: str,
+        reason: str,
+        safer_alternative: dict[str, Any] | None = None,
+    ) -> ActionRiskAssessment:
+        # Safety mode confirms medium/high/critical; YOLO mode still guards critical irreversible actions.
+        needs_confirm = True if mode_norm != "yolo" else (risk_level == "critical")
+        return ActionRiskAssessment(
+            requires_confirmation=needs_confirm,
+            risk_level=risk_level,
+            action_kind=action_kind,
+            title=title,
+            detail=detail,
+            reason=reason,
+            safer_alternative=safer_alternative,
+        )
+
+    # 0. Inherently safe routine action kinds
+    if kind_norm in _SAFE_LIVE_ACTION_KINDS:
+        return _safe(target_clean)
+
+    # 1. Keyboard shortcuts
+    norm_keys = _normalize_key_combo(keys)
+    if kind_norm in {"press_keys", "hotkey", "desktop_key"} or (norm_keys and not target_clean):
+        key_set = frozenset(norm_keys)
+        combo_label = _format_key_combo(norm_keys)
+        detail = f"{combo_label} on {win_clean}" if win_clean else combo_label
+
+        # Explicitly safe everyday shortcuts (e.g. Ctrl+W closes a single tab, Ctrl+T opens a tab)
+        if key_set in _SAFE_KEY_COMBOS:
+            return _safe(detail)
+
+        # Close entire window shortcuts
+        if key_set in _CLOSE_WINDOW_KEY_COMBOS:
+            safer = _close_tab_alternative() if _is_tabbed_window(win_clean, target_clean, key_set) else None
+            return _risk(
+                risk_level="high",
+                title="Close Window?",
+                detail=detail,
+                reason="This closes the entire application window and any unsaved work.",
+                safer_alternative=safer,
+            )
+
+        # Permanent delete shortcut (bypasses Recycle Bin)
+        if key_set == frozenset({"shift", "delete"}):
+            return _risk(
+                risk_level="critical",
+                title="Permanently Delete?",
+                detail=detail,
+                reason="Shift+Delete permanently deletes the selected item without moving it to the Recycle Bin.",
+                safer_alternative={
+                    "label": "Move to Recycle Bin (Delete)",
+                    "action_kind": "press_keys",
+                    "keys": ["delete"],
+                },
+            )
+
+        return _safe(detail)
+
+    # 2. Click / drag UI actions
+    combined_target = f"{target_clean} {to_target_clean}".strip()
+    if not combined_target:
+        return _safe()
+
+    if kind_norm in {"drag_ui", "drag"} and target_clean and to_target_clean:
+        action_detail = f"Drag '{target_clean}' → '{to_target_clean}'"
+    else:
+        action_detail = f"Click '{target_clean or to_target_clean}'"
+    if win_clean:
+        action_detail = f"{action_detail} on {win_clean}"
+
+    # Fast allowlist for clearly benign UI targets (New Tab, Minimize, Close Tab, Close Popup, Sent Mail, Reset Zoom...)
+    if _SAFE_ROUTINE_TARGET_RE.match(combined_target) or _SAFE_CLOSE_TARGET_RE.search(combined_target):
+        return _safe(action_detail)
+
+    # 2a. Closing an entire application window (Close / × / Exit / Quit)
+    if target_clean and _WINDOW_CLOSE_TARGET_RE.search(target_clean) and not _SAFE_CLOSE_TARGET_RE.search(target_clean):
+        safer = _close_tab_alternative() if _is_tabbed_window(win_clean, target_clean) else None
+        return _risk(
+            risk_level="high",
+            title="Close Window?",
+            detail=action_detail,
+            reason="This closes the entire application window and any unsaved work.",
+            safer_alternative=safer,
+        )
+
+    # 2b. System power actions (Shut Down / Restart / Power Off)
+    if _OS_POWER_TARGET_RE.search(combined_target):
+        return _risk(
+            risk_level="critical",
+            title="Shut Down or Restart?",
+            detail=action_detail,
+            reason="This powers off or restarts the computer and closes all open applications.",
+        )
+
+    # 2c. Financial / Purchase / Payment / Transfer
+    if _FINANCIAL_TARGET_RE.search(combined_target) and not _FINANCIAL_SAFE_VIEW_RE.search(combined_target):
+        return _risk(
+            risk_level="critical",
+            title="Confirm Payment or Purchase?",
+            detail=action_detail,
+            reason="This action may spend money, authorize a payment, or complete a financial transaction.",
+        )
+
+    # 2d. Critical irreversible deletion / uninstall / format / empty trash
+    if _CRITICAL_DELETE_TARGET_RE.search(combined_target):
+        return _risk(
+            risk_level="critical",
+            title="Confirm Permanent Deletion?",
+            detail=action_detail,
+            reason="This permanently deletes, wipes, or uninstalls data and cannot be easily undone.",
+        )
+
+    # 2e. Deletion / removal / clear all / trash / reset (including dragging into Recycle Bin / Trash)
+    if _HIGH_DELETE_TARGET_RE.search(combined_target):
+        return _risk(
+            risk_level="high",
+            title="Confirm Deletion or Reset?",
+            detail=action_detail,
+            reason="This deletes, removes, clears, or resets items and may discard data.",
+        )
+
+    # 2f. Logout / Sign Out
+    if _LOGOUT_TARGET_RE.search(combined_target):
+        return _risk(
+            risk_level="medium",
+            title="Sign Out?",
+            detail=action_detail,
+            reason="This signs you out of the current session and may interrupt unsaved work.",
+        )
+
+    # 2g. External Send / Publish / Post / Submit
+    if _EXTERNAL_SEND_TARGET_RE.search(combined_target):
+        return _risk(
+            risk_level="high",
+            title="Confirm Send or Publish?",
+            detail=action_detail,
+            reason="This sends, posts, or submits content externally where it may not be undoable.",
+        )
+
+    return _safe(action_detail)
 
 
 def _tokens(text: str) -> set[str]:

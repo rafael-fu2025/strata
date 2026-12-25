@@ -12,6 +12,9 @@
   const LEGACY_LOCAL_TOKEN = String.fromCharCode(111, 108, 108, 97, 109, 97);
   const SVG_NS = "http://www.w3.org/2000/svg";
   const SEGMENTS = ["config", "setup", "live"];
+  // The trailing eye pill (Proactive Screen Watch toggle) is the 4th liquid target.
+  const WATCH_PILL_IDX = SEGMENTS.length;
+  const LIQUID_SLOT_COUNT = SEGMENTS.length + 1;
 
   /* --- Crisp Lucide-style Inline SVG Icons (14px-15px, stroke-width 1.85) --- */
   function svgIcon(paths, cls = "di-icon") {
@@ -94,6 +97,21 @@
         '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
         cls
       ),
+    eye: (cls) =>
+      svgIcon(
+        '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+        cls
+      ),
+    eyeOff: (cls) =>
+      svgIcon(
+        '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+        cls
+      ),
+    alertTriangle: (cls) =>
+      svgIcon(
+        '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+        cls
+      ),
   };
 
   let mountEl = null;
@@ -102,6 +120,9 @@
   let backdropEl = null;
   let svgEl = null;
   let panelEl = null;
+  let brainPillEl = null;
+  let screenWatchPillBtn = null;
+  let confirmCardEl = null;
   let tooltipEl = null;
   let tooltipArrowEl = null;
   let tooltipTextEl = null;
@@ -110,10 +131,10 @@
   let tooltipHideTimer = null;
 
   const segButtons = [null, null, null];
-  const slotMain = [null, null, null];
-  const slotSheen = [null, null, null];
-  const slotShimmer = [null, null, null];
-  const slotRim = [null, null, null];
+  const slotMain = [];
+  const slotSheen = [];
+  const slotShimmer = [];
+  const slotRim = [];
 
   let initialized = false;
   let expanded = false;
@@ -123,7 +144,17 @@
   let activatingLive = false;
   let liveErrorMsg = "";
   let togglingMode = false;
+  let togglingScreenWatch = false;
   let dispatchingInternal = false;
+
+  let brainActivity = null;
+  let brainPillVisible = false;
+  let brainHideTimer = null;
+
+  let activeConfirmation = null;
+  let submittingConfirmation = false;
+  let confirmLeaveTimer = null;
+  let confirmResizeObserver = null;
 
   let prevPillRect = null;
   let currentPillRect = null;
@@ -163,8 +194,345 @@
   }
 
   function notifyHostRects() {
-    if (window.StrataOverlay && typeof window.StrataOverlay.notifyRects === "function") {
-      requestAnimationFrame(() => window.StrataOverlay.notifyRects());
+    if (!window.StrataOverlay) return;
+    const fn =
+      typeof window.StrataOverlay.reportInteractiveRects === "function"
+        ? window.StrataOverlay.reportInteractiveRects
+        : window.StrataOverlay.notifyRects;
+    if (typeof fn === "function") {
+      fn();
+      requestAnimationFrame(() => fn());
+    }
+  }
+
+  function isProactiveScreenWatchOn(data) {
+    const cfg = (data && data.config) || {};
+    return cfg.proactive_screen_watch !== false;
+  }
+
+  function formatBrainSummary(activity) {
+    if (!activity || typeof activity !== "object") return null;
+    const fallbackModel = resolveActiveConfig(lastState || {}).detailTitle;
+    const model = sanitizeProviderText(activity.model || fallbackModel, fallbackModel);
+    const provider = sanitizeProviderText(activity.provider || "", "");
+    const status = String(activity.status || "").trim();
+    const active = Boolean(activity.active);
+    const verified = typeof activity.verified === "boolean" ? activity.verified : null;
+    const latencyMs =
+      typeof activity.latency_ms === "number" && Number.isFinite(activity.latency_ms)
+        ? Math.round(activity.latency_ms)
+        : null;
+
+    if (active) {
+      const verb = status || "thinking...";
+      const label = verb.toLowerCase().includes(model.toLowerCase()) ? verb : `${model} ${verb}`;
+      return {
+        active: true,
+        verified: null,
+        model,
+        provider,
+        label,
+        latencyText: "",
+        tooltipText: provider ? `${label} (${provider})` : label,
+      };
+    }
+
+    const prefix = verified === true ? "Verified · " : verified === false ? "Check · " : "";
+    const latencyText = latencyMs !== null ? `${latencyMs}ms` : "";
+    const core = status && verified === false ? `${model} · ${status}` : `${prefix}${model}`;
+    const full = latencyText ? `${core} ${latencyText}` : core;
+    return {
+      active: false,
+      verified,
+      model,
+      provider,
+      label: core,
+      latencyText,
+      fullText: full,
+      tooltipText: provider ? `${full} (${provider})` : full,
+    };
+  }
+
+  function renderBrainPill() {
+    if (!brainPillEl) return;
+    const info = formatBrainSummary(brainActivity);
+    if (!info || !brainPillVisible || expanded || activeConfirmation) {
+      brainPillEl.classList.add("hidden");
+      brainPillEl.classList.remove("active", "verified");
+      return;
+    }
+
+    brainPillEl.classList.remove("hidden");
+    brainPillEl.classList.toggle("active", info.active);
+    brainPillEl.classList.toggle("verified", info.verified === true);
+    const indicator = info.active
+      ? '<span class="di-brain-dot active" aria-hidden="true"></span>'
+      : info.verified === true
+      ? ICONS.checkCircle2("di-icon-sm di-brain-pill-icon")
+      : ICONS.sparkles("di-icon-sm di-brain-pill-icon");
+
+    brainPillEl.innerHTML = `
+      ${indicator}
+      <span class="di-brain-pill-text">${escapeHtml(info.label)}</span>
+      ${info.latencyText ? `<span class="di-brain-pill-latency">${escapeHtml(info.latencyText)}</span>` : ""}
+    `;
+  }
+
+  function updateBrainActivity(payload) {
+    if (!payload || typeof payload !== "object") return;
+    brainActivity = {
+      active: Boolean(payload.active),
+      model: String(payload.model || "").trim(),
+      provider: String(payload.provider || "").trim(),
+      status: String(payload.status || "").trim(),
+      verified: typeof payload.verified === "boolean" ? payload.verified : null,
+      latency_ms:
+        typeof payload.latency_ms === "number" && Number.isFinite(payload.latency_ms)
+          ? payload.latency_ms
+          : null,
+      ts: payload.ts || Date.now(),
+    };
+    brainPillVisible = true;
+    if (brainHideTimer) {
+      clearTimeout(brainHideTimer);
+      brainHideTimer = null;
+    }
+    if (!brainActivity.active) {
+      brainHideTimer = setTimeout(() => {
+        brainPillVisible = false;
+        renderBrainPill();
+      }, 6500);
+    }
+    render();
+    renderBrainPill();
+  }
+
+  /* --- Native Overlay Confirmation Dialog (.strata-confirm-card) --- */
+
+  function ensureConfirmCard() {
+    let el =
+      document.getElementById("strataConfirmCard") ||
+      document.querySelector(".strata-confirm-card");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "strataConfirmCard";
+      el.className = "strata-confirm-card hidden";
+      el.setAttribute("role", "alertdialog");
+      el.setAttribute("aria-modal", "false");
+      el.setAttribute("aria-labelledby", "strataConfirmTitle");
+      el.setAttribute("aria-describedby", "strataConfirmReason");
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = `
+        <div class="strata-confirm-head">
+          <span class="strata-confirm-icon" id="strataConfirmIcon" aria-hidden="true">${ICONS.alertTriangle("di-icon")}</span>
+          <div class="strata-confirm-head-copy">
+            <div class="strata-confirm-title-row">
+              <h2 class="strata-confirm-title" id="strataConfirmTitle">Confirm Action?</h2>
+              <span class="strata-confirm-risk-badge" id="strataConfirmRiskBadge">Confirm</span>
+            </div>
+            <div class="strata-confirm-detail-pill hidden" id="strataConfirmDetail"></div>
+          </div>
+        </div>
+        <p class="strata-confirm-reason" id="strataConfirmReason"></p>
+        <div class="strata-confirm-actions" id="strataConfirmActions">
+          <button type="button" class="strata-confirm-btn strata-confirm-btn-alt hidden" id="strataConfirmAltBtn"></button>
+          <div class="strata-confirm-btn-row">
+            <button type="button" class="strata-confirm-btn strata-confirm-btn-cancel" id="strataConfirmDenyBtn">Cancel</button>
+            <button type="button" class="strata-confirm-btn strata-confirm-btn-approve" id="strataConfirmApproveBtn">Confirm</button>
+          </div>
+        </div>
+        <div class="strata-confirm-hint">
+          ${ICONS.mic("di-icon-xs")}
+          <span>Click a button or say Yes / Cancel</span>
+        </div>
+      `;
+      const stack = document.querySelector(".overlay-top-stack");
+      if (stack) stack.appendChild(el);
+      else document.body.appendChild(el);
+    }
+
+    if (!el.dataset.boundConfirm) {
+      el.dataset.boundConfirm = "1";
+      el.addEventListener("click", (e) => e.stopPropagation());
+      el.querySelector("#strataConfirmAltBtn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        submitConfirmationDecision("alternative");
+      });
+      el.querySelector("#strataConfirmDenyBtn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        submitConfirmationDecision("deny");
+      });
+      el.querySelector("#strataConfirmApproveBtn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        submitConfirmationDecision("approve");
+      });
+      if (typeof ResizeObserver !== "undefined" && !confirmResizeObserver) {
+        confirmResizeObserver = new ResizeObserver(() => notifyHostRects());
+        confirmResizeObserver.observe(el);
+      }
+    }
+
+    confirmCardEl = el;
+    return el;
+  }
+
+  function setConfirmButtonsDisabled(disabled) {
+    if (!confirmCardEl) return;
+    confirmCardEl.querySelectorAll(".strata-confirm-btn").forEach((b) => {
+      b.disabled = disabled;
+    });
+  }
+
+  function dismissConfirmationCard() {
+    const el = confirmCardEl || document.getElementById("strataConfirmCard");
+    activeConfirmation = null;
+    submittingConfirmation = false;
+    if (!el) return;
+    if (confirmLeaveTimer) {
+      clearTimeout(confirmLeaveTimer);
+      confirmLeaveTimer = null;
+    }
+    el.classList.remove("visible");
+    el.classList.add("leaving");
+    el.setAttribute("aria-hidden", "true");
+    notifyHostRects();
+    confirmLeaveTimer = setTimeout(() => {
+      confirmLeaveTimer = null;
+      el.classList.remove("leaving");
+      el.classList.add("hidden");
+      setConfirmButtonsDisabled(false);
+      renderBrainPill();
+      notifyHostRects();
+    }, 160);
+  }
+
+  async function submitConfirmationDecision(decision) {
+    if (!activeConfirmation || submittingConfirmation) return;
+    const confirmId = activeConfirmation.confirm_id;
+    submittingConfirmation = true;
+    setConfirmButtonsDisabled(true);
+    try {
+      const resp = await fetch(`/api/confirm/${encodeURIComponent(confirmId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      dismissConfirmationCard();
+    } catch (err) {
+      console.warn("Confirmation request failed:", err);
+      submittingConfirmation = false;
+      setConfirmButtonsDisabled(false);
+    }
+  }
+
+  function showConfirmation(payload) {
+    if (!payload || typeof payload !== "object" || !payload.confirm_id) return;
+    const el = ensureConfirmCard();
+    if (confirmLeaveTimer) {
+      clearTimeout(confirmLeaveTimer);
+      confirmLeaveTimer = null;
+    }
+    hideTooltip();
+    if (expanded) {
+      expanded = false;
+      if (rootEl) rootEl.classList.remove("expanded");
+    }
+    activeConfirmation = payload;
+    submittingConfirmation = false;
+    setConfirmButtonsDisabled(false);
+    renderBrainPill();
+
+    const risk = String(payload.risk_level || "high").toLowerCase();
+    el.dataset.risk = risk;
+    el.dataset.confirmId = String(payload.confirm_id);
+
+    const titleEl = el.querySelector("#strataConfirmTitle");
+    if (titleEl) titleEl.textContent = String(payload.title || "Confirm Action?");
+
+    const riskEl = el.querySelector("#strataConfirmRiskBadge");
+    if (riskEl) {
+      riskEl.textContent =
+        risk === "critical"
+          ? "Critical"
+          : risk === "high"
+          ? "High Risk"
+          : risk === "medium"
+          ? "Caution"
+          : "Confirm";
+    }
+
+    const detailEl = el.querySelector("#strataConfirmDetail");
+    const detailText = String(payload.detail || "").trim();
+    if (detailEl) {
+      if (detailText) {
+        detailEl.textContent = detailText;
+        detailEl.classList.remove("hidden");
+      } else {
+        detailEl.textContent = "";
+        detailEl.classList.add("hidden");
+      }
+    }
+
+    const reasonEl = el.querySelector("#strataConfirmReason");
+    if (reasonEl) {
+      reasonEl.textContent = String(payload.reason || "Please confirm before Strata runs this action.");
+    }
+
+    const altBtn = el.querySelector("#strataConfirmAltBtn");
+    const altLabel =
+      payload.safer_alternative && payload.safer_alternative.label
+        ? String(payload.safer_alternative.label).trim()
+        : "";
+    if (altBtn) {
+      if (altLabel) {
+        altBtn.innerHTML = `${ICONS.shieldCheck("di-icon-sm")}<span>${escapeHtml(altLabel)}</span>`;
+        altBtn.classList.remove("hidden");
+      } else {
+        altBtn.innerHTML = "";
+        altBtn.classList.add("hidden");
+      }
+    }
+
+    el.classList.remove("hidden", "leaving", "visible");
+    el.setAttribute("aria-hidden", "false");
+    void el.offsetWidth;
+    el.classList.add("visible");
+
+    notifyHostRects();
+    setTimeout(notifyHostRects, 220);
+  }
+
+  function resolveConfirmation(payload) {
+    if (!activeConfirmation) return;
+    if (payload && payload.confirm_id && String(payload.confirm_id) !== String(activeConfirmation.confirm_id)) {
+      return;
+    }
+    dismissConfirmationCard();
+  }
+
+  async function toggleScreenWatch() {
+    if (togglingScreenWatch) return;
+    togglingScreenWatch = true;
+    const nextVal = !isProactiveScreenWatchOn(lastState || {});
+    render();
+    try {
+      const resp = await fetch("/api/config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proactive_screen_watch: nextVal }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const stateResp = await fetch("/api/state");
+      if (stateResp.ok) {
+        update(await stateResp.json(), lastRuntime);
+        triggerLiquidWave(nextVal ? 1 : -1);
+      }
+    } catch (err) {
+      console.warn("Liquid Pill failed to toggle Proactive Screen Watch:", err);
+    } finally {
+      togglingScreenWatch = false;
+      render();
     }
   }
 
@@ -440,6 +808,10 @@
 
   function showTooltip(targetEl) {
     if (!tooltipEl || !targetEl) return;
+    if (targetEl.offsetParent === null) {
+      hideTooltip();
+      return;
+    }
     const tipText = targetEl.getAttribute("data-tip");
     if (!tipText) {
       hideTooltip();
@@ -506,9 +878,14 @@
     }
   }
 
+  /** All pills that the liquid water droplet can occupy: 3 tab segments + trailing eye pill. */
+  function getPillButtons() {
+    return [segButtons[0], segButtons[1], segButtons[2], screenWatchPillBtn];
+  }
+
   function measureSegmentRect(idx) {
     if (!trackEl) return null;
-    const btn = segButtons[idx];
+    const btn = getPillButtons()[idx];
     if (!btn) return null;
     const trackRect = trackEl.getBoundingClientRect();
     const btnRect = btn.getBoundingClientRect();
@@ -533,7 +910,7 @@
       backdropEl.style.opacity = frame.backdropOpacity.toFixed(3);
     }
 
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < slotMain.length; i += 1) {
       const main = slotMain[i];
       const sheen = slotSheen[i];
       const shimmer = slotShimmer[i];
@@ -574,6 +951,9 @@
       if (segButtons[i]) {
         segButtons[i].classList.toggle("liquid-hover", hoveredSegIdx === i);
       }
+    }
+    if (screenWatchPillBtn) {
+      screenWatchPillBtn.classList.toggle("liquid-hover", hoveredSegIdx === WATCH_PILL_IDX);
     }
   }
 
@@ -638,12 +1018,13 @@
     animRafId = requestAnimationFrame(tick);
   }
 
-  function triggerLiquidWave(dir = 1) {
+  function triggerLiquidWave(dir = 1, targetIdx = null) {
     const liquid = window.StrataLiquidPill;
     if (!liquid || prefersReducedMotion()) return;
-    const targetIdx = getVisualTargetIdx();
-    const rect = measureSegmentRect(targetIdx);
+    const idx = targetIdx !== null ? targetIdx : getVisualTargetIdx();
+    const rect = measureSegmentRect(idx);
     if (!rect) return;
+    visualSegIdx = idx;
 
     cancelLiquidAnim();
     if (trackEl) trackEl.classList.add("morphing");
@@ -790,7 +1171,7 @@
     defs.appendChild(shimmerGrad);
     svg.appendChild(defs);
 
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < LIQUID_SLOT_COUNT; i += 1) {
       const g = document.createElementNS(SVG_NS, "g");
 
       const mainPath = document.createElementNS(SVG_NS, "path");
@@ -818,10 +1199,10 @@
       g.appendChild(rimPath);
       svg.appendChild(g);
 
-      slotMain[i] = mainPath;
-      slotSheen[i] = sheenPath;
-      slotShimmer[i] = shimmerPath;
-      slotRim[i] = rimPath;
+      slotMain.push(mainPath);
+      slotSheen.push(sheenPath);
+      slotShimmer.push(shimmerPath);
+      slotRim.push(rimPath);
     }
 
     return svg;
@@ -913,6 +1294,33 @@
       trackEl.appendChild(btn);
     }
 
+    // Trailing Proactive Screen Watch quick toggle inside pill track
+    const sep = document.createElement("span");
+    sep.className = "di-track-sep";
+    sep.setAttribute("aria-hidden", "true");
+    trackEl.appendChild(sep);
+
+    screenWatchPillBtn = document.createElement("button");
+    screenWatchPillBtn.type = "button";
+    screenWatchPillBtn.id = "diScreenWatchPillBtn";
+    screenWatchPillBtn.className = "di-pill-icon-btn";
+    screenWatchPillBtn.setAttribute("aria-label", "Toggle Proactive Screen Watch");
+    screenWatchPillBtn.addEventListener("pointerenter", () => {
+      if (hoveredSegIdx === WATCH_PILL_IDX) return;
+      hoveredSegIdx = WATCH_PILL_IDX;
+      updateHoverClasses();
+      if (visualSegIdx !== WATCH_PILL_IDX) {
+        animateLiquidTo(WATCH_PILL_IDX, { hover: true });
+      }
+    });
+    screenWatchPillBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideTooltip();
+      toggleScreenWatch();
+      triggerLiquidWave(1, WATCH_PILL_IDX);
+    });
+    trackEl.appendChild(screenWatchPillBtn);
+
     // When pointer leaves the pill track, flow the liquid droplet smoothly back to active segment
     trackEl.addEventListener("pointerleave", () => {
       if (hoveredSegIdx === null) return;
@@ -922,6 +1330,12 @@
         animateLiquidTo(activeSegIdx, { hover: true });
       }
     });
+
+    brainPillEl = document.createElement("div");
+    brainPillEl.id = "strataBrainPill";
+    brainPillEl.className = "di-brain-pill hidden";
+    brainPillEl.setAttribute("role", "status");
+    brainPillEl.setAttribute("aria-live", "polite");
 
     panelEl = document.createElement("div");
     panelEl.className = "di-panel";
@@ -933,9 +1347,12 @@
     buildTooltipDom();
 
     rootEl.appendChild(trackEl);
+    rootEl.appendChild(brainPillEl);
     rootEl.appendChild(panelEl);
     rootEl.appendChild(tooltipEl);
     mountEl.appendChild(rootEl);
+
+    ensureConfirmCard();
 
     // Delegated custom Folio tooltip listeners inside Dynamic Island container
     rootEl.addEventListener("pointerover", (e) => {
@@ -1026,22 +1443,49 @@
     rootEl.classList.toggle("expanded", expanded);
 
     // Segment 0: Active Model Display Name + Safe/YOLO badge (zero native title attr)
+    const brainSummary = formatBrainSummary(brainActivity);
+    const seg0Tip = brainSummary
+      ? `Active Model: ${active.detailTitle} (${active.modeLabel}) · ${brainSummary.tooltipText}`
+      : `Active Model: ${active.detailTitle} (${active.modeLabel} mode)`;
     segButtons[0].removeAttribute("title");
-    segButtons[0].setAttribute(
-      "data-tip",
-      `Active Model: ${active.detailTitle} (${active.modeLabel} mode)`
-    );
+    segButtons[0].setAttribute("data-tip", seg0Tip);
     segButtons[0].setAttribute("data-kbd", "1");
     segButtons[0].classList.toggle("active", activeSegIdx === 0);
+    segButtons[0].classList.toggle("brain-active", Boolean(brainSummary && brainSummary.active));
     segButtons[0].setAttribute("aria-selected", String(activeSegIdx === 0));
     segButtons[0].innerHTML = `
-      ${ICONS.sparkles("di-icon di-seg-icon")}
+      ${
+        brainSummary && brainSummary.active
+          ? '<span class="di-brain-dot active" aria-hidden="true"></span>'
+          : ICONS.sparkles("di-icon di-seg-icon")
+      }
       <span class="di-seg-text">${escapeHtml(active.shortLabel)}</span>
       <span class="di-mode-badge ${active.mode}">
         ${active.mode === "yolo" ? ICONS.zap("di-icon-xs") : ICONS.shieldCheck("di-icon-xs")}
         <span>${escapeHtml(active.modeLabel)}</span>
       </span>
     `;
+
+    // Trailing Proactive Screen Watch pill toggle
+    const watchOn = isProactiveScreenWatchOn(data);
+    if (screenWatchPillBtn) {
+      screenWatchPillBtn.removeAttribute("title");
+      screenWatchPillBtn.disabled = togglingScreenWatch;
+      screenWatchPillBtn.classList.toggle("active", watchOn);
+      screenWatchPillBtn.setAttribute("aria-pressed", String(watchOn));
+      screenWatchPillBtn.setAttribute(
+        "data-tip",
+        watchOn
+          ? "Proactive Screen Watch: On — Click to pause automatic screen reactions"
+          : "Proactive Screen Watch: Off — Click to observe settled screen changes"
+      );
+      screenWatchPillBtn.innerHTML = `
+        ${watchOn ? ICONS.eye("di-icon") : ICONS.eyeOff("di-icon")}
+        <span class="di-watch-dot" aria-hidden="true"></span>
+      `;
+    }
+
+    renderBrainPill();
 
     // Segment 1: Setup Readiness
     const setupIcon =
@@ -1139,6 +1583,27 @@
             </span>
           </div>
           <div class="di-kv-sub">${escapeHtml(active.detailSub)}</div>
+          ${
+            brainSummary
+              ? `<div class="di-brain-strip">
+                  <span class="di-brain-strip-left">
+                    ${
+                      brainSummary.active
+                        ? '<span class="di-brain-dot active" aria-hidden="true"></span>'
+                        : brainSummary.verified === true
+                        ? ICONS.checkCircle2("di-icon-xs di-brain-pill-icon")
+                        : ICONS.sparkles("di-icon-xs di-brain-pill-icon")
+                    }
+                    <span>${escapeHtml(brainSummary.label)}</span>
+                  </span>
+                  ${
+                    brainSummary.latencyText
+                      ? `<span class="di-brain-strip-meta">${escapeHtml(brainSummary.latencyText)}</span>`
+                      : ""
+                  }
+                </div>`
+              : ""
+          }
           <div class="di-actions">
             <button type="button" class="di-btn" id="diToggleModeBtn" data-tip="Switch Safe / YOLO execution mode" data-kbd="M" ${togglingMode ? "disabled" : ""}>
               ${active.mode === "yolo" ? ICONS.shieldCheck("di-icon-sm") : ICONS.zap("di-icon-sm")}
@@ -1150,13 +1615,17 @@
             </button>
           </div>
           <div class="di-actions" style="margin-top:6px;">
+            <button type="button" class="di-btn ${watchOn ? "di-btn-primary" : ""}" id="diToggleScreenWatchBtn" data-tip="Automatically watch for settled screen changes during Live sessions" ${togglingScreenWatch ? "disabled" : ""}>
+              ${watchOn ? ICONS.eye("di-icon-sm") : ICONS.eyeOff("di-icon-sm")}
+              <span>${watchOn ? "Watch: On" : "Watch: Off"}</span>
+            </button>
             <button type="button" class="di-btn" id="diCycleSpeedBtn" data-tip="Cycle Strata cursor speed (Slow / Normal / Fast)">
               ${ICONS.sliders("di-icon-sm")}
               <span>Cursor: ${escapeHtml((data?.config?.cursor_speed || "normal").replace(/^./, (c) => c.toUpperCase()))}</span>
             </button>
             <button type="button" class="di-btn" id="diOpenConsoleBtn" data-tip="Open Strata Web Console in browser" data-kbd="C">
               ${ICONS.externalLink("di-icon-sm")}
-              <span>Open Console</span>
+              <span>Console</span>
             </button>
           </div>
         </div>
@@ -1271,6 +1740,12 @@
       } catch (err) {
         console.warn("Liquid Pill failed to toggle Tutor Mode:", err);
       }
+    });
+
+    panelEl.querySelector("#diToggleScreenWatchBtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideTooltip();
+      toggleScreenWatch();
     });
 
     panelEl.querySelector("#diCycleSpeedBtn")?.addEventListener("click", async (e) => {
@@ -1485,6 +1960,7 @@
       activeSegmentIndex: activeSegIdx,
       hoveredSegmentIndex: hoveredSegIdx,
       visualSegmentIndex: visualSegIdx,
+      watchPillIndex: WATCH_PILL_IDX,
       liquidPhase: currentPhase,
       activeProviderLabel: snap.active.shortLabel,
       activeProviderTitle: snap.active.detailTitle,
@@ -1494,6 +1970,9 @@
       liveState: snap.liveInfo.liveState,
       wsOpen: lastRuntime.wsOpen,
       listening: lastRuntime.listening,
+      proactiveScreenWatch: isProactiveScreenWatchOn(lastState || {}),
+      brainActivity,
+      activeConfirmation,
     };
   }
 
@@ -1507,8 +1986,24 @@
     sampleTransitionFrame,
     showTooltip,
     hideTooltip,
+    showConfirmation,
+    resolveConfirmation,
+    updateBrainActivity,
+    toggleScreenWatch,
     getState,
   };
+
+  window.addEventListener("strata:confirmation-required", (e) => {
+    if (e && e.detail) showConfirmation(e.detail);
+  });
+
+  window.addEventListener("strata:confirmation-resolved", (e) => {
+    if (e && e.detail) resolveConfirmation(e.detail);
+  });
+
+  window.addEventListener("strata:brain-activity", (e) => {
+    if (e && e.detail) updateBrainActivity(e.detail);
+  });
 
   window.addEventListener("strata:state", (e) => {
     if (dispatchingInternal) return;

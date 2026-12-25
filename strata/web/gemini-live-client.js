@@ -8,7 +8,7 @@
 
   const TARGET_INPUT_RATE = 16000;
   const OUTPUT_SAMPLE_RATE = 24000;
-  const POST_PLAYBACK_TAIL_MS = 600;
+  const POST_PLAYBACK_TAIL_MS = 750;
   const BARGE_IN_RMS_THRESHOLD = 0.14;
   const BARGE_IN_CONSECUTIVE_FRAMES = 2;
 
@@ -25,6 +25,8 @@
   let scheduledSources = [];
   let lastLevelTs = 0;
   let modelTurnActive = false;
+  let suppressedTurn = false;
+  let proactiveScreenWatch = true;
   let lastPlaybackEndTs = 0;
   let loudBargeInFrames = 0;
 
@@ -136,6 +138,7 @@
     }
     active = true;
     ready = false;
+    suppressedTurn = false;
     emit({ type: "connecting", listening: true });
 
     // Create & unlock AudioContexts synchronously inside the click user gesture
@@ -190,7 +193,7 @@
             emit({ type: "level", level: Math.min(1, rawRms * 5), listening: true });
           }
           // Acoustic echo gate: mute mic while Strata is speaking, mid-turn, or within
-          // the post-playback room-reverb tail (600ms), while still allowing deliberate
+          // the post-playback room-reverb tail (750ms), while still allowing deliberate
           // user voice barge-in (2 consecutive loud frames >= BARGE_IN_RMS_THRESHOLD).
           const isAudioPlaying =
             scheduledSources.length > 0 ||
@@ -206,6 +209,11 @@
               if (loudBargeInFrames < BARGE_IN_CONSECUTIVE_FRAMES) {
                 return;
               }
+              // Immediately stop local speaker playback on deliberate barge-in
+              clearPlaybackQueue();
+              modelTurnActive = false;
+              suppressedTurn = false;
+              lastPlaybackEndTs = 0;
             } else {
               loudBargeInFrames = 0;
               return;
@@ -238,22 +246,54 @@
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "ready") {
           ready = true;
-          emit({ type: "ready", listening: true, model: msg.model, voice: msg.voice });
+          suppressedTurn = false;
+          if (typeof msg.proactive_screen_watch === "boolean") {
+            proactiveScreenWatch = msg.proactive_screen_watch;
+          }
+          emit({
+            type: "ready",
+            listening: true,
+            model: msg.model,
+            voice: msg.voice,
+            vision: Boolean(msg.vision),
+            proactive_screen_watch: proactiveScreenWatch,
+          });
         } else if (msg.type === "audio" && msg.data) {
+          if (suppressedTurn) return;
           modelTurnActive = true;
           enqueuePcm24k(msg.data);
+        } else if (msg.type === "flush_audio" || msg.type === "suppress_turn") {
+          modelTurnActive = false;
+          if (msg.type === "suppress_turn") {
+            suppressedTurn = true;
+          }
+          loudBargeInFrames = 0;
+          clearPlaybackQueue();
+          lastPlaybackEndTs = performance.now();
+          emit({ type: msg.type, listening: true, reason: msg.reason || "" });
         } else if (msg.type === "turn_complete") {
           modelTurnActive = false;
+          suppressedTurn = false;
           if (scheduledSources.length === 0) {
             lastPlaybackEndTs = performance.now();
           }
           emit({ type: "turn_complete", listening: true });
         } else if (msg.type === "interrupted") {
           modelTurnActive = false;
+          suppressedTurn = false;
           lastPlaybackEndTs = 0;
           loudBargeInFrames = 0;
           clearPlaybackQueue();
           emit({ type: "interrupted", listening: true });
+        } else if (msg.type === "config_sync") {
+          if (typeof msg.proactive_screen_watch === "boolean") {
+            proactiveScreenWatch = msg.proactive_screen_watch;
+          }
+          emit({
+            type: "config_sync",
+            listening: true,
+            proactive_screen_watch: proactiveScreenWatch,
+          });
         } else if (msg.type === "transcript") {
           emit({ type: "transcript", role: msg.role, text: msg.text });
         } else if (msg.type === "tool_result") {
@@ -284,6 +324,7 @@
     active = false;
     ready = false;
     modelTurnActive = false;
+    suppressedTurn = false;
     lastPlaybackEndTs = 0;
     loudBargeInFrames = 0;
     clearPlaybackQueue();
@@ -334,10 +375,34 @@
     return start();
   }
 
+  function sendText(text) {
+    const clean = String(text || "").trim();
+    if (!clean || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      ws.send(JSON.stringify({ type: "text", text: clean }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setProactiveScreenWatch(enabled) {
+    proactiveScreenWatch = Boolean(enabled);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ type: "config", proactive_screen_watch: proactiveScreenWatch }));
+      } catch (_) {}
+    }
+    return proactiveScreenWatch;
+  }
+
   window.StrataLiveVoice = {
     start,
     stop,
     toggle,
+    sendText,
+    setProactiveScreenWatch,
+    getProactiveScreenWatch: () => proactiveScreenWatch,
     isActive: () => active,
     isReady: () => ready,
     subscribe(fn) {

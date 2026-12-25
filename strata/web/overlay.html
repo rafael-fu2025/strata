@@ -24,8 +24,46 @@
   <link rel="stylesheet" href="/static/overlay.css" />
 </head>
 <body class="overlay-body">
-  <!-- Top-Center Native Desktop Liquid Pill Dynamic Island -->
-  <div id="dynamicIslandMount" class="overlay-island-mount"></div>
+  <!-- Top-Center Native Desktop Liquid Pill Dynamic Island & Confirmation Stack -->
+  <div class="overlay-top-stack">
+    <div id="dynamicIslandMount" class="overlay-island-mount"></div>
+
+    <!-- Custom Folio Glass Confirmation Dialog floating centered beneath Dynamic Island -->
+    <div
+      id="strataConfirmCard"
+      class="strata-confirm-card hidden"
+      role="alertdialog"
+      aria-modal="false"
+      aria-labelledby="strataConfirmTitle"
+      aria-describedby="strataConfirmReason"
+      aria-hidden="true"
+    >
+      <div class="strata-confirm-head">
+        <span class="strata-confirm-icon" id="strataConfirmIcon" aria-hidden="true">
+          <svg class="di-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        </span>
+        <div class="strata-confirm-head-copy">
+          <div class="strata-confirm-title-row">
+            <h2 class="strata-confirm-title" id="strataConfirmTitle">Confirm Action?</h2>
+            <span class="strata-confirm-risk-badge" id="strataConfirmRiskBadge">Confirm</span>
+          </div>
+          <div class="strata-confirm-detail-pill hidden" id="strataConfirmDetail"></div>
+        </div>
+      </div>
+      <p class="strata-confirm-reason" id="strataConfirmReason"></p>
+      <div class="strata-confirm-actions" id="strataConfirmActions">
+        <button type="button" class="strata-confirm-btn strata-confirm-btn-alt hidden" id="strataConfirmAltBtn"></button>
+        <div class="strata-confirm-btn-row">
+          <button type="button" class="strata-confirm-btn strata-confirm-btn-cancel" id="strataConfirmDenyBtn">Cancel</button>
+          <button type="button" class="strata-confirm-btn strata-confirm-btn-approve" id="strataConfirmApproveBtn">Confirm</button>
+        </div>
+      </div>
+      <div class="strata-confirm-hint">
+        <svg class="di-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span>Click a button or say Yes / Cancel</span>
+      </div>
+    </div>
+  </div>
 
   <!-- Full-Viewport Transparent Live Visual Cursor Overlay -->
   <div id="liveCursorMount"></div>
@@ -49,12 +87,16 @@
       function getInteractiveRects() {
         const rects = [];
         const dpr = window.devicePixelRatio || 1;
+        const confirmCard =
+          document.getElementById("strataConfirmCard") ||
+          document.querySelector(".strata-confirm-card");
         const targets = [
           document.getElementById("strataLiquidTrack"),
           document.getElementById("strataIslandPanel"),
+          confirmCard,
         ];
         for (const el of targets) {
-          if (!el) continue;
+          if (!el || el.classList.contains("hidden") || el.classList.contains("leaving")) continue;
           const style = window.getComputedStyle(el);
           if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
             continue;
@@ -62,7 +104,7 @@
           const r = el.getBoundingClientRect();
           if (r.width > 1 && r.height > 1) {
             rects.push({
-              id: el.id,
+              id: el.id || "strataConfirmCard",
               x: Math.round(r.left),
               y: Math.round(r.top),
               width: Math.round(r.width),
@@ -74,7 +116,7 @@
         return rects;
       }
 
-      function notifyRects() {
+      function reportInteractiveRects() {
         const rects = getInteractiveRects();
         try {
           if (window.strataNative && typeof window.strataNative.setInteractiveRects === "function") {
@@ -99,6 +141,8 @@
         window.dispatchEvent(new CustomEvent("strata:overlay-rects", { detail: { rects } }));
         return rects;
       }
+
+      const notifyRects = reportInteractiveRects;
 
       function pushState() {
         const detail = {
@@ -176,6 +220,7 @@
             } else if (msg.type === "safety_state" || msg.type === "voice_switched") {
               if (msg.type === "safety_state" && msg.data && msg.data.hard_stopped) {
                 window.StrataLiveVoice?.stop?.();
+                window.StrataIsland?.resolveConfirmation?.({});
                 overlayState.listening = false;
                 pushState();
               }
@@ -187,6 +232,26 @@
             } else if (msg.type === "voice_listening" && msg.data) {
               overlayState.listening = Boolean(msg.data.listening);
               pushState();
+            } else if (msg.type === "confirmation_required" && msg.data) {
+              if (window.StrataIsland && typeof window.StrataIsland.showConfirmation === "function") {
+                window.StrataIsland.showConfirmation(msg.data);
+              } else {
+                window.dispatchEvent(new CustomEvent("strata:confirmation-required", { detail: msg.data }));
+              }
+              requestAnimationFrame(reportInteractiveRects);
+            } else if (msg.type === "confirmation_resolved" && msg.data) {
+              if (window.StrataIsland && typeof window.StrataIsland.resolveConfirmation === "function") {
+                window.StrataIsland.resolveConfirmation(msg.data);
+              } else {
+                window.dispatchEvent(new CustomEvent("strata:confirmation-resolved", { detail: msg.data }));
+              }
+              requestAnimationFrame(reportInteractiveRects);
+            } else if (msg.type === "brain_activity" && msg.data) {
+              if (window.StrataIsland && typeof window.StrataIsland.updateBrainActivity === "function") {
+                window.StrataIsland.updateBrainActivity(msg.data);
+              } else {
+                window.dispatchEvent(new CustomEvent("strata:brain-activity", { detail: msg.data }));
+              }
             }
           } catch (_) {}
         };
@@ -195,6 +260,7 @@
       window.StrataOverlay = {
         getInteractiveRects,
         notifyRects,
+        reportInteractiveRects,
         refreshState: fetchState,
         setTheme(theme) {
           const isDark = theme === "dark";

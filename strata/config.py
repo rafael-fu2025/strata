@@ -265,6 +265,7 @@ class StrataConfig(BaseModel):
     # Execution safety & privacy
     mode: Literal["safety", "yolo"] = "safety"
     tutor_mode: bool = False
+    proactive_screen_watch: bool = True
     cursor_speed: Literal["slow", "normal", "fast"] = "normal"
     pause_on_user_input: bool = True
     double_escape_hard_stop: bool = True
@@ -392,13 +393,17 @@ def get_data_dir(custom_dir: str | Path | None = None) -> Path:
 def load_config(data_dir: Path | None = None) -> StrataConfig:
     root = get_data_dir(data_dir)
     cfg_path = root / "config.json"
-    if cfg_path.exists():
-        try:
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            cfg = StrataConfig.model_validate(raw)
-        except Exception:
-            cfg = StrataConfig()
-    else:
+    bak_path = root / "config.json.bak"
+    cfg: StrataConfig | None = None
+    for candidate in (cfg_path, bak_path):
+        if candidate.exists():
+            try:
+                raw = json.loads(candidate.read_text(encoding="utf-8"))
+                cfg = StrataConfig.model_validate(raw)
+                break
+            except Exception:
+                continue
+    if cfg is None:
         cfg = StrataConfig()
 
     # Ensure all known and custom providers exist in key_pools
@@ -427,5 +432,16 @@ def load_config(data_dir: Path | None = None) -> StrataConfig:
 def save_config(cfg: StrataConfig, data_dir: Path | None = None) -> Path:
     root = get_data_dir(data_dir)
     cfg_path = root / "config.json"
-    cfg_path.write_text(cfg.model_dump_json(indent=2), encoding="utf-8")
+    bak_path = root / "config.json.bak"
+    tmp_path = root / "config.json.tmp"
+    payload = cfg.model_dump_json(indent=2)
+    if cfg_path.exists():
+        try:
+            existing = cfg_path.read_text(encoding="utf-8")
+            if existing.strip():
+                bak_path.write_text(existing, encoding="utf-8")
+        except Exception:
+            pass
+    tmp_path.write_text(payload, encoding="utf-8")
+    tmp_path.replace(cfg_path)
     return cfg_path

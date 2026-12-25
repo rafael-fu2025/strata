@@ -1,12 +1,14 @@
 """Cross-platform desktop controller with granular window privacy masking & physical safety guardrails.
 
 Guardrails:
-- Granular Window Privacy Exclusion: refuses or masks frames when the active window title matches
-  any entry in `config.privacy_excluded_windows` (e.g. Incognito, InPrivate, 1Password).
+- Granular Window Privacy Exclusion: refuses or masks frames when the active or visible target
+  window title matches any entry in `config.privacy_excluded_windows` (e.g. Incognito, 1Password).
 - Physical Override Watchdog: moving the mouse or typing pauses Strata; pressing Escape twice
   within 600ms triggers a hard stop across all active tasks.
-- Cross-platform: uses optional `mss` + `pyautogui` + `pynput` when installed on a live desktop,
-  and runs seamlessly in headless/simulation mode on servers or CI.
+- Multi-Monitor & Windows OLE Drag-and-Drop: uses Win32 Per-Monitor V2 DPI awareness,
+  virtual-desktop-safe `SendInput` (`MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`),
+  and a 5-step OLE cross-window/cross-monitor drag engine on Windows, while remaining 100%
+  Linux-CI and headless-safe.
 """
 
 from __future__ import annotations
@@ -23,6 +25,27 @@ from typing import Any, Callable
 from PIL import Image, ImageDraw
 
 from strata.config import StrataConfig
+from strata.desktop.windows import (
+    MonitorInfo,
+    VirtualDesktopBounds,
+    WindowInfo,
+    build_ole_drag_plan,
+    copy_file_to_clipboard as _win_copy_file_to_clipboard,
+    ensure_dpi_awareness,
+    execute_ole_drag,
+    find_window as _win_find_window,
+    focus_window as _win_focus_window,
+    get_cursor_pos,
+    get_foreground_window_title,
+    get_virtual_desktop_bounds,
+    get_window_info,
+    list_monitors,
+    list_open_windows,
+    send_mouse_click,
+    send_mouse_input,
+    send_mouse_stroke,
+    set_cursor_pos,
+)
 from strata.models import ScreenElement
 
 
@@ -84,7 +107,7 @@ class PhysicalSafetyState:
 
 
 class DesktopController:
-    """Handles screen capture, privacy masking, element discovery, and OS input execution."""
+    """Handles screen capture, privacy masking, window/monitor management, and OS input execution."""
 
     def __init__(self, config: StrataConfig, headless: bool | None = None) -> None:
         self.config = config
@@ -107,6 +130,13 @@ class DesktopController:
                 self.headless = True
         else:
             self.headless = headless
+
+        if not self.headless and sys.platform == "win32":
+            ensure_dpi_awareness()
+
+    def _open_mss(self) -> Any:
+        sct_factory = getattr(self._mss, "MSS", self._mss.mss)
+        return sct_factory()
 
     def start_global_watchdog(self) -> bool:
         """Starts a lightweight non-blocking global keyboard hook for physical Esc x2 hard-stop.
@@ -165,6 +195,10 @@ class DesktopController:
         """Returns the currently focused OS window title (empty string if headless/unavailable)."""
         if self.headless:
             return ""
+        if sys.platform == "win32":
+            title = get_foreground_window_title()
+            if title:
+                return title
         try:
             import pygetwindow as gw  # type: ignore
 
@@ -173,11 +207,108 @@ class DesktopController:
         except Exception:
             return ""
 
+    # -----------------------------------------------------------------------
+    # Multi-Monitor, Window Management & Clipboard File Copy
+    # -----------------------------------------------------------------------
+    def get_monitors(self) -> list[MonitorInfo]:
+        """Returns all attached monitors (primary is index 1); headless-safe."""
+        if self.headless:
+            return [
+                MonitorInfo(
+                    index=1,
+                    is_primary=True,
+                    x=0,
+                    y=0,
+                    width=1920,
+                    height=1080,
+                    scale_factor=1.0,
+                    name="Headless Primary",
+                )
+            ]
+        return list_monitors()
+
+    def get_virtual_desktop(self) -> VirtualDesktopBounds:
+        """Returns unified virtual desktop bounds spanning all monitors (supports negative coords)."""
+        if self.headless:
+            mons = self.get_monitors()
+            return VirtualDesktopBounds(x=0, y=0, width=1920, height=1080, monitors=mons)
+        return get_virtual_desktop_bounds()
+
+    def list_windows(self, include_minimized: bool = True) -> list[WindowInfo]:
+        """Lists visible non-cloaked top-level OS windows across all monitors in Z-order."""
+        if self.headless:
+            return []
+        return list_open_windows(include_minimized=include_minimized)
+
+    def find_window(self, query: str, *, include_minimized: bool = True) -> WindowInfo | None:
+        """Finds the best-matching open window by title or process name."""
+        if self.headless:
+            return None
+        return _win_find_window(query, include_minimized=include_minimized)
+
+    def focus_window(self, target: int | str) -> dict[str, Any]:
+        """Restores (if minimized) and brings a window to the foreground across any monitor."""
+        if self.safety.hard_stopped:
+            return {
+                "ok": False,
+                "hwnd": 0,
+                "title": "",
+                "process_name": "",
+                "monitor_index": 1,
+                "was_minimized": False,
+                "rect": None,
+                "message": "Blocked: Strata is hard-stopped (double-Escape). Resume before executing actions.",
+            }
+        if self.safety.paused:
+            return {
+                "ok": False,
+                "hwnd": 0,
+                "title": "",
+                "process_name": "",
+                "monitor_index": 1,
+                "was_minimized": False,
+                "rect": None,
+                "message": "Paused: user mouse/keyboard input detected. Resume to continue.",
+            }
+        if self.headless:
+            return {
+                "ok": True,
+                "hwnd": int(target) if isinstance(target, int) else 0,
+                "title": str(target),
+                "process_name": "",
+                "monitor_index": 1,
+                "was_minimized": False,
+                "rect": None,
+                "simulated": True,
+                "message": f"Focused '{target}' [headless simulation mode].",
+            }
+        self._synthesizing = True
+        try:
+            return _win_focus_window(target)
+        finally:
+            self._synthesizing = False
+
+    def copy_file_to_clipboard(
+        self,
+        file_name_or_path: str,
+        *,
+        search_dirs: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Resolves a local file (exact stem + requested extension) and copies it as CF_HDROP.
+
+        In headless mode, performs full file resolution without mutating the OS clipboard.
+        """
+        return _win_copy_file_to_clipboard(
+            file_name_or_path,
+            search_dirs=search_dirs,
+            dry_run=self.headless,
+        )
+
     def get_screen_size(self) -> tuple[int, int]:
         """Returns primary monitor (width, height) in pixels."""
         if not self.headless and self._mss is not None:
             try:
-                with self._mss.mss() as sct:
+                with self._open_mss() as sct:
                     mon = sct.monitors[1]
                     return int(mon["width"]), int(mon["height"])
             except Exception:
@@ -189,6 +320,37 @@ class DesktopController:
             except Exception:
                 pass
         return 1920, 1080
+
+    # -----------------------------------------------------------------------
+    # Screen, Monitor & Window Capture (with Privacy Shield)
+    # -----------------------------------------------------------------------
+    @staticmethod
+    def _encode_redacted_jpeg(title: str, quality: int) -> bytes:
+        img = Image.new("RGB", (640, 360), color=(18, 20, 24))
+        draw = ImageDraw.Draw(img)
+        draw.text((32, 168), f"STRATA PRIVACY SHIELD — '{title}' EXCLUDED", fill=(210, 214, 222))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        return buf.getvalue()
+
+    def _find_excluded_visible_window(self, monitor_index: int | None = None) -> str:
+        """Returns an excluded window title if Privacy Shield applies to the given monitor/desktop."""
+        active = self.get_active_window_title()
+        if monitor_index is None and self.is_window_excluded(active):
+            return active
+        try:
+            visible = self.list_windows(include_minimized=False)
+        except Exception:
+            visible = []
+        if visible:
+            for win in visible:
+                if monitor_index is not None and win.monitor_index != monitor_index:
+                    continue
+                if self.is_window_excluded(win.title):
+                    return win.title
+            return ""
+        # Fallback when window enumeration isn't available (e.g. non-Windows or headless mock)
+        return active if self.is_window_excluded(active) else ""
 
     def capture_screen_jpeg(
         self,
@@ -208,16 +370,11 @@ class DesktopController:
         title = active_window_title if active_window_title is not None else self.get_active_window_title()
         sw, sh = self.get_screen_size()
         if self.is_window_excluded(title):
-            img = Image.new("RGB", (640, 360), color=(18, 20, 24))
-            draw = ImageDraw.Draw(img)
-            draw.text((32, 168), f"STRATA PRIVACY SHIELD — '{title}' EXCLUDED", fill=(210, 214, 222))
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=quality)
-            return buf.getvalue(), True, sw, sh
+            return self._encode_redacted_jpeg(title, quality), True, sw, sh
 
         if not self.headless and self._mss is not None:
             try:
-                with self._mss.mss() as sct:
+                with self._open_mss() as sct:
                     mon = sct.monitors[1]
                     shot = sct.grab(mon)
                     sw, sh = int(mon["width"]), int(mon["height"])
@@ -237,6 +394,198 @@ class DesktopController:
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=quality)
         return buf.getvalue(), False, sw, sh
+
+    def capture_monitor_jpeg(
+        self,
+        monitor_index: int = 1,
+        *,
+        max_width: int = 1440,
+        quality: int = 85,
+        draw_grid: bool = False,
+    ) -> tuple[bytes, bool, int, int, int, int]:
+        """Captures a specific monitor (1-based index) as JPEG with global origin metadata.
+
+        Returns `(jpeg_bytes, was_redacted, origin_x, origin_y, width, height)`.
+        """
+        monitors = self.get_monitors()
+        mon = next((m for m in monitors if m.index == monitor_index), None)
+        if mon is None:
+            mon = monitors[0] if monitors else MonitorInfo(1, True, 0, 0, 1920, 1080)
+
+        excluded = self._find_excluded_visible_window(monitor_index=mon.index)
+        if excluded:
+            return self._encode_redacted_jpeg(excluded, quality), True, mon.x, mon.y, mon.width, mon.height
+
+        if not self.headless and self._mss is not None:
+            try:
+                with self._open_mss() as sct:
+                    region = {"left": mon.x, "top": mon.y, "width": mon.width, "height": mon.height}
+                    shot = sct.grab(region)
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+                    if img.width > max_width:
+                        new_h = max(1, int(round(img.height * (max_width / img.width))))
+                        img = img.resize((max_width, new_h), Image.Resampling.BILINEAR)
+                    if draw_grid:
+                        img = self._overlay_coordinate_grid(img)
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=quality, optimize=True)
+                    return buf.getvalue(), False, mon.x, mon.y, mon.width, mon.height
+            except Exception:
+                pass
+
+        img = Image.new("RGB", (640, 360), color=(18, 20, 24))
+        if draw_grid:
+            img = self._overlay_coordinate_grid(img)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        return buf.getvalue(), False, mon.x, mon.y, mon.width, mon.height
+
+    def capture_window_jpeg(
+        self,
+        hwnd: int,
+        *,
+        max_width: int = 1440,
+        quality: int = 85,
+        draw_grid: bool = False,
+    ) -> tuple[bytes, bool, int, int, int, int]:
+        """Captures a specific window's screen region as JPEG while honoring Privacy Shield.
+
+        Returns `(jpeg_bytes, was_redacted, origin_x, origin_y, width, height)`.
+        """
+        win: WindowInfo | None = None
+        if not self.headless and sys.platform == "win32":
+            win = get_window_info(hwnd)
+        if win is None:
+            try:
+                for cand in self.list_windows(include_minimized=True):
+                    if cand.hwnd == hwnd:
+                        win = cand
+                        break
+            except Exception:
+                win = None
+
+        if win is None:
+            return self.capture_monitor_jpeg(1, max_width=max_width, quality=quality, draw_grid=draw_grid)
+
+        if self.is_window_excluded(win.title):
+            return (
+                self._encode_redacted_jpeg(win.title, quality),
+                True,
+                win.x,
+                win.y,
+                max(1, win.width),
+                max(1, win.height),
+            )
+
+        if win.is_minimized or win.width <= 0 or win.height <= 0:
+            return self.capture_monitor_jpeg(
+                win.monitor_index, max_width=max_width, quality=quality, draw_grid=draw_grid
+            )
+
+        # Clip to virtual desktop bounds so snapped/maximized windows overhanging edges stay valid
+        vd = self.get_virtual_desktop()
+        left = max(vd.x, win.x)
+        top = max(vd.y, win.y)
+        right = min(vd.x + vd.width, win.x + win.width)
+        bottom = min(vd.y + vd.height, win.y + win.height)
+        cap_w = right - left
+        cap_h = bottom - top
+        if cap_w <= 0 or cap_h <= 0:
+            left, top, cap_w, cap_h = win.x, win.y, win.width, win.height
+
+        if not self.headless and self._mss is not None:
+            try:
+                with self._open_mss() as sct:
+                    region = {"left": left, "top": top, "width": cap_w, "height": cap_h}
+                    shot = sct.grab(region)
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+                    if img.width > max_width:
+                        new_h = max(1, int(round(img.height * (max_width / img.width))))
+                        img = img.resize((max_width, new_h), Image.Resampling.BILINEAR)
+                    if draw_grid:
+                        img = self._overlay_coordinate_grid(img)
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=quality, optimize=True)
+                    return buf.getvalue(), False, left, top, cap_w, cap_h
+            except Exception:
+                pass
+
+        img = Image.new("RGB", (640, 360), color=(18, 20, 24))
+        if draw_grid:
+            img = self._overlay_coordinate_grid(img)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality)
+        return buf.getvalue(), False, left, top, cap_w, cap_h
+
+    def capture_all_monitors_jpeg(
+        self,
+        *,
+        max_width: int = 1920,
+        quality: int = 82,
+        draw_grid: bool = False,
+    ) -> tuple[bytes, bool, int, int, int, int]:
+        """Captures the full virtual desktop spanning all monitors as JPEG.
+
+        Adds subtle top-corner `Monitor 1`, `Monitor 2`, ... badges when >1 monitor is attached.
+        Returns `(jpeg_bytes, was_redacted, origin_x, origin_y, width, height)`.
+        """
+        vd = self.get_virtual_desktop()
+        excluded = self._find_excluded_visible_window(monitor_index=None)
+        if excluded:
+            return self._encode_redacted_jpeg(excluded, quality), True, vd.x, vd.y, vd.width, vd.height
+
+        img: Image.Image | None = None
+        if not self.headless and self._mss is not None:
+            try:
+                with self._open_mss() as sct:
+                    region = {"left": vd.x, "top": vd.y, "width": vd.width, "height": vd.height}
+                    shot = sct.grab(region)
+                    img = Image.frombytes("RGB", shot.size, shot.rgb)
+            except Exception:
+                img = None
+
+        if img is None:
+            aspect_h = max(180, int(round(640 * (vd.height / max(1, vd.width)))))
+            img = Image.new("RGB", (640, min(640, aspect_h)), color=(18, 20, 24))
+
+        if img.width > max_width:
+            new_h = max(1, int(round(img.height * (max_width / img.width))))
+            img = img.resize((max_width, new_h), Image.Resampling.BILINEAR)
+
+        if len(vd.monitors) > 1:
+            img = self._overlay_monitor_badges(img, vd)
+        if draw_grid:
+            img = self._overlay_coordinate_grid(img)
+
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality, optimize=True)
+        return buf.getvalue(), False, vd.x, vd.y, vd.width, vd.height
+
+    @staticmethod
+    def _overlay_monitor_badges(img: Image.Image, vd: VirtualDesktopBounds) -> Image.Image:
+        """Draws subtle top-left corner `Monitor N` badges onto multi-monitor virtual desktop captures."""
+        base = img.convert("RGBA")
+        overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        w, h = base.size
+        sx = w / max(1.0, float(vd.width))
+        sy = h / max(1.0, float(vd.height))
+
+        for mon in vd.monitors:
+            bx = max(4, min(w - 92, int(round((mon.x - vd.x) * sx)) + 8))
+            by = max(4, min(h - 24, int(round((mon.y - vd.y) * sy)) + 8))
+            label = f"Monitor {mon.index}"
+            pill_w = max(68, len(label) * 7 + 14)
+            draw.rounded_rectangle(
+                [bx, by, bx + pill_w, by + 19],
+                radius=4,
+                fill=(14, 18, 24, 195),
+                outline=(0, 224, 196, 175),
+                width=1,
+            )
+            draw.text((bx + 7, by + 4), label, fill=(235, 245, 245, 245))
+
+        return Image.alpha_composite(base, overlay).convert("RGB")
 
     @staticmethod
     def _overlay_coordinate_grid(img: Image.Image) -> Image.Image:
@@ -274,7 +623,7 @@ class DesktopController:
 
         if not self.headless and self._mss is not None:
             try:
-                with self._mss.mss() as sct:
+                with self._open_mss() as sct:
                     monitor = sct.monitors[1]
                     shot = sct.grab(monitor)
                     img = Image.frombytes("RGB", shot.size, shot.rgb)
@@ -297,6 +646,9 @@ class DesktopController:
             ScreenElement(id="el_close_tabs", label="Close Tabs", role="button", x=980, y=18, width=90, height=32, window_title=active_window_title),
         ]
 
+    # -----------------------------------------------------------------------
+    # OS Input Execution (Virtual-Desktop-Safe Win32 SendInput + OLE Drag)
+    # -----------------------------------------------------------------------
     def execute_action(self, action: str, params: dict[str, Any]) -> str:
         """Executes a desktop action while honoring physical pause and hard-stop states."""
         if self.safety.hard_stopped:
@@ -306,6 +658,16 @@ class DesktopController:
 
         record = {"action": action, "params": params, "headless": self.headless}
         self.action_log.append(record)
+
+        if action == "focus_window":
+            target = params.get("hwnd") or params.get("window") or params.get("target") or ""
+            res = self.focus_window(target)
+            return str(res.get("message") or ("Focused window." if res.get("ok") else "Could not focus window."))
+
+        if action == "copy_file_to_clipboard":
+            f_arg = str(params.get("file_name") or params.get("path") or "").strip()
+            res = self.copy_file_to_clipboard(f_arg, search_dirs=params.get("search_dirs"))
+            return str(res.get("message") or ("Copied file to clipboard." if res.get("ok") else "File not found."))
 
         if not self.headless:
             if action == "open_url":
@@ -321,12 +683,139 @@ class DesktopController:
                 if app_name:
                     return self._launch_app(app_name)
 
+        # Freehand ink strokes: pure plan execution via Win32 SendInput or PyAutoGUI fallback
+        if action == "draw_stroke":
+            from strata.desktop import ink as ink_geom
+
+            raw_plan = params.get("plan")
+            plan: list[tuple[str, int, int]] = []
+            if isinstance(raw_plan, list) and raw_plan:
+                for p in raw_plan:
+                    if isinstance(p, (list, tuple)) and len(p) >= 3:
+                        plan.append((str(p[0]), int(p[1]), int(p[2])))
+            else:
+                pts_px = params.get("points_px") or []
+                pts: list[list[float]] = []
+                for p in pts_px if isinstance(pts_px, (list, tuple)) else []:
+                    if isinstance(p, (list, tuple)) and len(p) >= 2:
+                        try:
+                            pts.append([float(p[0]), float(p[1])])
+                        except (TypeError, ValueError):
+                            continue
+                dense = ink_geom.resample_stroke(
+                    pts, spacing_px=float(params.get("spacing_px", 6.0) or 6.0)
+                )
+                if len(dense) == 1:
+                    dense.append(list(dense[0]))
+                if dense:
+                    plan.append(("down", dense[0][0], dense[0][1]))
+                    for pt in dense[1:]:
+                        plan.append(("move", pt[0], pt[1]))
+                    plan.append(("up", dense[-1][0], dense[-1][1]))
+            spacing_ms = max(2, min(40, int(params.get("spacing_ms", 8) or 8)))
+            if not plan:
+                return "Nothing to draw: a stroke needs at least two points."
+            if not self.headless and sys.platform == "win32":
+                self._synthesizing = True
+                try:
+                    res = send_mouse_stroke(
+                        plan,
+                        bounds=self.get_virtual_desktop(),
+                        spacing_ms=spacing_ms,
+                        should_abort=lambda: self.safety.hard_stopped or self.safety.paused,
+                    )
+                    if res.get("ok"):
+                        return f"Drew stroke ({res.get('events_sent', len(plan))} events) on live OS."
+                    if res.get("aborted"):
+                        return "Stroke aborted safely (safety pause/hard stop)."
+                    return f"Stroke not executed ({res.get('reason') or 'send-input-failed'})."
+                except Exception as exc:
+                    return f"Desktop action 'draw_stroke' simulated (OS hook unavailable: {exc})."
+                finally:
+                    self._synthesizing = False
+            if not self.headless and self._pyautogui is not None:
+                self._synthesizing = True
+                try:
+                    orig_x, orig_y = self._pyautogui.position()
+                    self._pyautogui.moveTo(plan[0][1], plan[0][2], duration=0)
+                    self._pyautogui.mouseDown(button="left")
+                    try:
+                        for _phase, px, py in plan[1:]:
+                            if self.safety.hard_stopped or self.safety.paused:
+                                break
+                            self._pyautogui.moveTo(px, py, duration=0)
+                    finally:
+                        self._pyautogui.mouseUp(button="left")
+                    self._pyautogui.moveTo(orig_x, orig_y, duration=0)
+                    return f"Drew stroke ({len(plan)} events) on live OS."
+                except Exception as exc:
+                    return f"Desktop action 'draw_stroke' simulated (OS hook unavailable: {exc})."
+                finally:
+                    self._synthesizing = False
+            return f"Executed 'draw_stroke' ({len(plan)} events) [headless simulation mode]."
+
+        # Windows native virtual-desktop-safe SendInput path for pointer & OLE drag actions
+        if not self.headless and sys.platform == "win32" and action in (
+            "click",
+            "click_pair",
+            "double_click",
+            "right_click",
+            "drag",
+            "move_cursor",
+        ):
+            self._synthesizing = True
+            try:
+                if action == "move_cursor":
+                    if params.get("physical"):
+                        tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
+                        send_mouse_input(tx, ty, 0, bounds=self.get_virtual_desktop())
+                        return "Executed desktop action 'move_cursor' on live OS."
+                    # Strata's Folio overlay cursor moves independently without hijacking the user's physical mouse.
+                    return "Moved Strata overlay cursor independently."
+
+                orig_x, orig_y = get_cursor_pos()
+                bounds = self.get_virtual_desktop()
+                try:
+                    if action == "click":
+                        tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
+                        send_mouse_click(tx, ty, button="left", clicks=1, bounds=bounds)
+                    elif action == "click_pair":
+                        fx, fy = int(params.get("from_x", 0)), int(params.get("from_y", 0))
+                        tx, ty = int(params.get("to_x", 0)), int(params.get("to_y", 0))
+                        send_mouse_click(fx, fy, button="left", clicks=1, bounds=bounds)
+                        time.sleep(0.085)
+                        send_mouse_click(tx, ty, button="left", clicks=1, bounds=bounds)
+                    elif action == "double_click":
+                        tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
+                        send_mouse_click(tx, ty, button="left", clicks=2, bounds=bounds)
+                    elif action == "right_click":
+                        tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
+                        send_mouse_click(tx, ty, button="right", clicks=1, bounds=bounds)
+                    elif action == "drag":
+                        fx, fy = int(params.get("from_x", 0)), int(params.get("from_y", 0))
+                        tx, ty = int(params.get("to_x", 0)), int(params.get("to_y", 0))
+                        drag_res = execute_ole_drag(
+                            fx,
+                            fy,
+                            tx,
+                            ty,
+                            bounds=bounds,
+                            should_abort=lambda: self.safety.hard_stopped or self.safety.paused,
+                            fast=bool(params.get("fast", False)),
+                        )
+                        return str(drag_res.get("message") or "Executed desktop action 'drag' on live OS.")
+                finally:
+                    set_cursor_pos(orig_x, orig_y)
+                return f"Executed desktop action '{action}' on live OS."
+            except Exception as exc:
+                return f"Desktop action '{action}' simulated (OS hook unavailable: {exc})."
+            finally:
+                self._synthesizing = False
+
         if not self.headless and self._pyautogui is not None:
             self._synthesizing = True
             try:
                 if action in ("click", "double_click", "right_click"):
-                    # Keep the user's physical mouse independent: save its exact position,
-                    # fire the click at Strata's target, and restore the user's mouse instantly.
                     tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
                     orig_x, orig_y = self._pyautogui.position()
                     if action == "click":
@@ -335,32 +824,27 @@ class DesktopController:
                         self._pyautogui.doubleClick(tx, ty)
                     elif action == "right_click":
                         self._pyautogui.rightClick(tx, ty)
-                    if sys.platform == "win32":
-                        try:
-                            import ctypes
-
-                            ctypes.windll.user32.SetCursorPos(int(orig_x), int(orig_y))
-                        except Exception:
-                            self._pyautogui.moveTo(orig_x, orig_y, duration=0)
-                    else:
-                        self._pyautogui.moveTo(orig_x, orig_y, duration=0)
+                    self._pyautogui.moveTo(orig_x, orig_y, duration=0)
+                elif action == "click_pair":
+                    fx, fy = int(params.get("from_x", 0)), int(params.get("from_y", 0))
+                    tx, ty = int(params.get("to_x", 0)), int(params.get("to_y", 0))
+                    orig_x, orig_y = self._pyautogui.position()
+                    self._pyautogui.click(fx, fy)
+                    time.sleep(0.085)
+                    self._pyautogui.click(tx, ty)
+                    self._pyautogui.moveTo(orig_x, orig_y, duration=0)
                 elif action == "drag":
                     fx, fy = int(params.get("from_x", 0)), int(params.get("from_y", 0))
                     tx, ty = int(params.get("to_x", 0)), int(params.get("to_y", 0))
                     orig_x, orig_y = self._pyautogui.position()
                     self._pyautogui.moveTo(fx, fy, duration=0)
-                    self._pyautogui.dragTo(tx, ty, duration=0.25, button="left")
-                    if sys.platform == "win32":
-                        try:
-                            import ctypes
-
-                            ctypes.windll.user32.SetCursorPos(int(orig_x), int(orig_y))
-                        except Exception:
-                            self._pyautogui.moveTo(orig_x, orig_y, duration=0)
-                    else:
-                        self._pyautogui.moveTo(orig_x, orig_y, duration=0)
+                    self._pyautogui.dragTo(tx, ty, duration=0.35, button="left")
+                    self._pyautogui.moveTo(orig_x, orig_y, duration=0)
                 elif action == "move_cursor":
-                    # Strata's Folio overlay cursor moves independently without hijacking the user's physical mouse.
+                    if params.get("physical"):
+                        tx, ty = int(params.get("x", 0)), int(params.get("y", 0))
+                        self._pyautogui.moveTo(tx, ty, duration=0)
+                        return "Executed desktop action 'move_cursor' on live OS."
                     return "Moved Strata overlay cursor independently."
                 elif action == "type_text":
                     self._pyautogui.write(params.get("text", ""), interval=0.015)
@@ -383,6 +867,13 @@ class DesktopController:
             finally:
                 self._synthesizing = False
 
+        if action == "drag":
+            # Exercise the pure OLE drag planner in headless mode without sleeping
+            fx, fy = int(params.get("from_x", 0)), int(params.get("from_y", 0))
+            tx, ty = int(params.get("to_x", 0)), int(params.get("to_y", 0))
+            plan = build_ole_drag_plan(fx, fy, tx, ty)
+            record["ole_drag_steps"] = len(plan)
+
         return f"Executed '{action}' ({params}) [headless simulation mode]."
 
     @staticmethod
@@ -394,32 +885,10 @@ class DesktopController:
         if not low:
             return None
         try:
-            import ctypes
-            import pygetwindow as gw  # type: ignore
-
-            windows = gw.getAllWindows()
-            candidates = [
-                w
-                for w in windows
-                if (w.title or "").strip()
-                and low in w.title.lower()
-                and "strata desktop overlay" not in w.title.lower()
-            ]
-            if not candidates:
-                return None
-            # Prefer shortest exact-ish match or first running match
-            win = min(candidates, key=lambda w: len(w.title))
-            hwnd = getattr(win, "_hWnd", None)
-            if hwnd:
-                user32 = ctypes.windll.user32
-                SW_RESTORE = 9
-                user32.ShowWindow(hwnd, SW_RESTORE)
-                user32.SetForegroundWindow(hwnd)
-            else:
-                if getattr(win, "isMinimized", False):
-                    win.restore()
-                win.activate()
-            return f"Restored and focused '{win.title}'."
+            res = _win_focus_window(app_name)
+            if res.get("ok"):
+                return str(res.get("message") or f"Restored and focused '{res.get('title', app_name)}'.")
+            return None
         except Exception:
             return None
 

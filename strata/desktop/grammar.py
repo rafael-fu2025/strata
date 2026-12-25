@@ -105,6 +105,31 @@ def _build_search_command(query: str) -> InstantCommand:
     return InstantCommand("open_url", {"url": url, "query": cleaned}, f"Search Google for '{cleaned}'")
 
 
+_NON_WINDOW_SWITCH_RE = re.compile(
+    r"\b(?:tab|tabs|voice|mode|model|provider|theme|profile|account|language|workflow|macro)\b",
+    re.I,
+)
+_MULTI_CLAUSE_RE = re.compile(
+    r"\b(?:and|then|to\s+paste|to\s+click|to\s+send|to\s+upload|to\s+drag|to\s+copy)\b",
+    re.I,
+)
+
+
+def _parse_focus_target(raw_target: str) -> InstantCommand | None:
+    target = raw_target.strip().strip("\"'.,!?")
+    if not target:
+        return None
+    low = target.lower()
+    if low in ("window", "windows") or low.startswith(("my ", "this ", "that ")):
+        return None
+    if _NON_WINDOW_SWITCH_RE.search(low) or _MULTI_CLAUSE_RE.search(low):
+        return None
+    cleaned = re.sub(r"\s+window$", "", target, flags=re.I).strip()
+    if not cleaned or len(cleaned.split()) > 4:
+        return None
+    return InstantCommand("focus_window", {"window": cleaned}, f"Focus {cleaned}")
+
+
 _NUMBER_WORDS: dict[str, int] = {
     "a": 1,
     "an": 1,
@@ -173,6 +198,10 @@ _PATTERNS: list[tuple[re.Pattern[str], Any]] = [
     (
         re.compile(r"^(?:next\s+tab|switch\s+tab)$", re.I),
         lambda m: InstantCommand("hotkey", {"keys": ["ctrl", "tab"]}, "Switch to next tab"),
+    ),
+    (
+        re.compile(r"^(?:switch\s+to|focus(?:\s+on)?(?:\s+window)?|bring\s+up)\s+(.+)$", re.I),
+        lambda m: _parse_focus_target(m.group(1)),
     ),
     (
         re.compile(r"^(?:previous\s+tab|prev\s+tab)$", re.I),
