@@ -45,7 +45,9 @@ Every desktop click request builds a single shared-input request to `POST /v1bet
 - `strata/memory/store.py` — SQLite + portable Markdown skill store (`~/.strata/workflows/`).
 - `strata/providers/router.py` — Thin `httpx` adapters + BYO CLI subprocess adapters (`claude`, `codex`, `gemini`).
 - `strata/decision/engine.py` — Gemini Decision 2 client + offline local heuristic engine.
-- `strata/desktop/` — Sub-millisecond instant command grammar, screen capture, privacy masking, and `Esc ×2` safety watchdog.
+- `strata/desktop/` — Sub-millisecond instant command grammar, screen capture, privacy masking, `Esc ×2` safety watchdog, and OS stroke execution (`draw_stroke`).
+- `strata/desktop/ink.py` — Pure ink geometry: normalized 0–1000 → global pixel mapping, stroke resampling/planning, canvas bounds resolution, and annotation payload building (Linux-CI testable).
+- `strata/desktop/word_ink.py` — Optional pywin32 COM helper that attaches to a running Word instance and ensures Print Layout view before OS ink strokes (`draw_on_canvas`).
 - `strata/voice/engine.py` — Fish Audio Live 3 (`wss://api.fish.audio/v1/duplex/converse`), Fish Realtime, Gemini Live, cloned voices, and barge-in correction resolver.
 - `strata/research/firecrawl.py` — Firecrawl v2 search & scrape client with HTML-to-Markdown fallback.
 - `strata/studio/engine.py` — Nano Banana image generation + non-destructive Pillow adjustments.

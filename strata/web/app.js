@@ -9,6 +9,11 @@ const ICONS = {
   trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`,
   check: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`,
   play: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>`,
+  eye: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`,
+  eyeOff: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>`,
+  shieldCheck: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`,
+  checkCircle: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
+  sparkles: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`,
 };
 
 const state = {
@@ -18,6 +23,11 @@ const state = {
   wsOpen: false,
   activeStudioId: null,
   pendingToken: null,
+  activeLiveConfirm: null,
+  submittingLiveConfirm: false,
+  brainActivity: null,
+  activeBrainStreamRow: null,
+  togglingScreenWatch: false,
   recognition: null,
   listening: false,
   lastEscTs: 0,
@@ -30,6 +40,10 @@ const state = {
   cpManualInput: false,
   cpFetchingModels: false,
   cpFetchNotice: null,
+  cpTestingConnection: false,
+  cpTestPendingMsg: "",
+  cpTestNotice: null,
+  cpTestingProviderId: null,
   cpModelSearch: "",
 };
 
@@ -414,6 +428,7 @@ function initCustomSelects() {
 
 function commitCpModels(nextModels, preferredDefault) {
   state.cpModels = nextModels;
+  state.cpTestNotice = null;
   if (preferredDefault && nextModels.some((m) => m.id === preferredDefault)) {
     state.cpDefaultModel = preferredDefault;
   } else if (nextModels.some((m) => m.id === state.cpDefaultModel)) {
@@ -635,6 +650,111 @@ function renderCpModelsEditor() {
     renderCpFetchedList();
   }
   renderCpSelectedModels();
+  renderCpConnectionTest();
+}
+
+const CP_TEST_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>`;
+
+function renderCpConnectionTest() {
+  const btn = $("#cpTestConnectionBtn");
+  const icon = $("#cpTestConnectionIcon");
+  const label = $("#cpTestConnectionLabel");
+  if (btn) {
+    btn.disabled = state.cpTestingConnection;
+    btn.classList.toggle("is-loading", state.cpTestingConnection);
+    btn.setAttribute("aria-busy", String(state.cpTestingConnection));
+  }
+  if (icon) {
+    icon.innerHTML = state.cpTestingConnection ? ICONS.loader : CP_TEST_ICON;
+  }
+  if (label) {
+    label.textContent = state.cpTestingConnection ? "Testing..." : "Test Connection";
+  }
+  const noticeEl = $("#cpTestNotice");
+  if (noticeEl) {
+    if (state.cpTestingConnection) {
+      const pendingMsg = state.cpTestPendingMsg || "Testing connection to endpoint...";
+      noticeEl.innerHTML = `<span class="cp-notice-row">${ICONS.loader}<span class="cp-notice-text"></span></span><span class="cp-notice-progress" aria-hidden="true"></span>`;
+      const txtEl = noticeEl.querySelector(".cp-notice-text");
+      if (txtEl) txtEl.textContent = pendingMsg;
+      noticeEl.classList.remove("hidden", "ok", "err");
+      noticeEl.classList.add("loading");
+      noticeEl.setAttribute("role", "status");
+    } else if (state.cpTestNotice) {
+      noticeEl.textContent = state.cpTestNotice.msg;
+      noticeEl.classList.remove("hidden", "ok", "err", "loading");
+      noticeEl.classList.add(state.cpTestNotice.ok ? "ok" : "err");
+      noticeEl.setAttribute("role", state.cpTestNotice.ok ? "status" : "alert");
+    } else {
+      noticeEl.textContent = "";
+      noticeEl.classList.add("hidden");
+      noticeEl.classList.remove("ok", "err", "loading");
+    }
+  }
+}
+
+function clearCpTestNotice() {
+  if (state.cpTestingConnection || !state.cpTestNotice) return;
+  state.cpTestNotice = null;
+  renderCpConnectionTest();
+}
+
+async function testCustomProviderConnection() {
+  const base_url = $("#cpBaseUrlInput")?.value.trim() || "";
+  if (!base_url) {
+    state.cpTestNotice = { ok: false, msg: "Enter a Base URL before testing the connection." };
+    renderCpConnectionTest();
+    $("#cpBaseUrlInput")?.focus();
+    return;
+  }
+  const pendingManual = $("#cpManualModelInput")?.value.trim() || "";
+  const model = pendingManual || state.cpDefaultModel || state.cpModels[0]?.id || "";
+  if (!model) {
+    state.cpTestNotice = { ok: false, msg: "Add or select a model before testing the connection." };
+    renderCpConnectionTest();
+    $("#cpManualModelInput")?.focus();
+    return;
+  }
+  const api_format = state.selects.cpFormat?.getValue() || "openai_compatible";
+  const api_keys = $("#cpKeysInput")?.value.trim() || "";
+  const requires_api_key = Boolean($("#cpRequiresKey")?.checked);
+  const payload = { base_url, api_format, model, requires_api_key };
+  if (api_keys) payload.api_keys = api_keys;
+  if (state.editingCustomProviderId) payload.provider_id = state.editingCustomProviderId;
+
+  state.cpTestingConnection = true;
+  state.cpTestPendingMsg = `Testing connection to ${model} (${base_url})...`;
+  state.cpTestNotice = null;
+  renderCpConnectionTest();
+
+  try {
+    const res = await api("/api/custom-providers/test-connection", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    if (res && res.ok) {
+      const ms = Number.isFinite(Number(res.latency_ms)) ? Math.max(0, Math.round(Number(res.latency_ms))) : 0;
+      const reply = String(res.reply || "").trim();
+      const replyPart = reply ? ` · reply: "${reply.slice(0, 48)}"` : "";
+      state.cpTestNotice = {
+        ok: true,
+        msg: `Connection successful — ${res.model || model} replied in ${ms} ms${replyPart}.`,
+      };
+      showToast(`Connection OK (${ms}ms)`);
+    } else {
+      const msg = res?.error || "Connection failed.";
+      state.cpTestNotice = { ok: false, msg };
+      showToast(msg, true);
+    }
+  } catch (err) {
+    const msg = err.message || "Connection test failed.";
+    state.cpTestNotice = { ok: false, msg };
+    showToast(msg, true);
+  } finally {
+    state.cpTestingConnection = false;
+    state.cpTestPendingMsg = "";
+    renderCpConnectionTest();
+  }
 }
 
 async function fetchCustomProviderModels() {
@@ -716,6 +836,9 @@ function resetCustomProviderForm() {
   state.cpManualInput = false;
   state.cpFetchingModels = false;
   state.cpFetchNotice = null;
+  state.cpTestingConnection = false;
+  state.cpTestPendingMsg = "";
+  state.cpTestNotice = null;
   state.cpModelSearch = "";
   renderCpModelsEditor();
 }
@@ -744,6 +867,9 @@ function enterEditCustomProvider(cp, isActive) {
   state.cpManualInput = false;
   state.cpFetchingModels = false;
   state.cpFetchNotice = null;
+  state.cpTestingConnection = false;
+  state.cpTestPendingMsg = "";
+  state.cpTestNotice = null;
   state.cpModelSearch = "";
   commitCpModels(models, cp.default_model || models[0]?.id || "");
 
@@ -932,13 +1058,21 @@ function renderState(data) {
   sw?.classList.toggle("yolo", cfg.mode === "yolo");
   $$(".seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === cfg.mode));
 
+  syncScreenWatchUI(cfg.proactive_screen_watch !== false);
+
   const stream = $("#chatStream");
   if (stream) {
     stream.innerHTML = "";
+    state.activeBrainStreamRow = null;
     if (!(data.history || []).length) {
       stream.innerHTML = renderEmptyStream();
     } else {
-      (data.history || []).forEach((m) => appendMessage(m.role, m.content, m.route || ""));
+      (data.history || []).forEach((m) =>
+        appendMessage(m.role, m.content, m.route || "", m.metadata || m.meta || null)
+      );
+    }
+    if (state.brainActivity && state.brainActivity.active) {
+      renderBrainActivity(state.brainActivity);
     }
   }
 
@@ -1184,12 +1318,13 @@ function renderCustomProviders(list, pools, activeProvider) {
         })
         .join("");
 
+      const isTestingRow = state.cpTestingProviderId === cp.id;
       return `
-      <div class="list-row cp-provider-row">
+      <div class="list-row cp-provider-row${isTestingRow ? " is-testing" : ""}">
         <div class="cp-provider-info">
           <div class="list-row-title">
             <span class="key-status-dot ${statusCls}"></span>
-            ${escapeHtml(cp.name)}${isAnyModelActive ? ' <span class="num status-ok">ACTIVE</span>' : ""}
+            ${escapeHtml(cp.name)}${isAnyModelActive ? ' <span class="num status-ok">ACTIVE</span>' : ""}${isTestingRow ? ` <span class="cp-row-testing">${ICONS.loader} Testing...</span>` : ""}
           </div>
           <div class="list-row-sub">
             ${escapeHtml(cp.api_format === "anthropic_compatible" ? "Anthropic-compat" : "OpenAI-compat")} · ${escapeHtml(cp.base_url)} · ${keySummary} · ${models.length} model${models.length === 1 ? "" : "s"}
@@ -1243,16 +1378,28 @@ function renderCustomProviders(list, pools, activeProvider) {
         {
           label: "Test connection",
           onSelect: async () => {
+            if (state.cpTestingProviderId) return;
+            state.cpTestingProviderId = cp.id;
+            renderCustomProviders(list, pools, activeProvider);
             try {
-              showToast(`Testing ${cp.name}...`);
               const res = await api(`/api/custom-providers/${cp.id}/test`, { method: "POST" });
               if (res.ok) {
-                showToast(`${cp.name} OK (${res.latency_ms}ms)`);
+                const ms = Number.isFinite(Number(res.latency_ms)) ? Math.max(0, Math.round(Number(res.latency_ms))) : 0;
+                showToast(`${cp.name} OK (${ms}ms)`);
               } else {
                 showToast(`${cp.name} failed: ${res.error}`, true);
               }
             } catch (err) {
               showToast(err.message, true);
+            } finally {
+              state.cpTestingProviderId = null;
+              if (state.data) {
+                renderCustomProviders(
+                  state.data.config?.custom_providers || [],
+                  state.data.key_pools || {},
+                  state.data.config?.active_provider || ""
+                );
+              }
             }
           },
         },
@@ -1375,17 +1522,308 @@ function renderKeyPools(pools) {
   });
 }
 
-function appendMessage(role, content, route = "") {
+function sanitizeBrainModelLabel(raw, fallback = "Custom AI") {
+  const txt = String(raw || "").trim();
+  if (!txt || txt.toLowerCase().includes(LEGACY_LOCAL_PREFIX)) return fallback;
+  return txt;
+}
+
+function buildBrainBadgeHtml(meta) {
+  if (!meta || typeof meta !== "object") return "";
+  const m = meta.metadata && typeof meta.metadata === "object" ? meta.metadata : meta;
+  const rawModel = m.brain_model || "";
+  if (!rawModel) return "";
+  const model = sanitizeBrainModelLabel(rawModel, "");
+  if (!model) return "";
+  const verified = m.brain_verified === true;
+  const lat =
+    typeof m.brain_latency_ms === "number" && Number.isFinite(m.brain_latency_ms)
+      ? ` ${Math.round(m.brain_latency_ms)}ms`
+      : "";
+  const prefix = verified ? "Verified · " : "";
+  const icon = verified ? ICONS.checkCircle : ICONS.sparkles;
+  return `<span class="msg-brain-tag">${icon}<span>${escapeHtml(`${prefix}${model}${lat}`)}</span></span>`;
+}
+
+function formatBrainActivityData(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const activeProv = $("#composerProviderText")?.textContent?.trim() || "Custom AI";
+  const model = sanitizeBrainModelLabel(payload.model || activeProv, activeProv);
+  const provider = sanitizeBrainModelLabel(payload.provider || "", "");
+  const status = String(payload.status || "").trim();
+  const active = Boolean(payload.active);
+  const verified = typeof payload.verified === "boolean" ? payload.verified : null;
+  const latencyMs =
+    typeof payload.latency_ms === "number" && Number.isFinite(payload.latency_ms)
+      ? Math.round(payload.latency_ms)
+      : null;
+
+  if (active) {
+    const verb = status || "thinking...";
+    const label = verb.toLowerCase().includes(model.toLowerCase()) ? verb : `${model} ${verb}`;
+    return {
+      active: true,
+      verified: null,
+      model,
+      provider,
+      label,
+      latencyText: "",
+      fullText: label,
+      tooltip: provider ? `${label} (${provider})` : label,
+    };
+  }
+
+  const prefix = verified === true ? "Verified · " : verified === false ? "Check · " : "";
+  const latencyText = latencyMs !== null ? `${latencyMs}ms` : "";
+  const core = status && verified === false ? `${model} · ${status}` : `${prefix}${model}`;
+  const fullText = latencyText ? `${core} ${latencyText}` : core;
+  return {
+    active: false,
+    verified,
+    model,
+    provider,
+    label: core,
+    latencyText,
+    fullText,
+    tooltip: provider ? `${fullText} (${provider})` : fullText,
+  };
+}
+
+function renderBrainActivity(payload) {
+  const info = formatBrainActivityData(payload);
+  if (!info) return;
+  state.brainActivity = payload;
+
+  // 1. Update Control Composer live Brain telemetry pill
+  const pill = $("#brainActivityPill");
+  const dot = $("#brainActivityDot");
+  const textEl = $("#brainActivityText");
+  if (pill && textEl) {
+    pill.classList.remove("hidden");
+    pill.classList.toggle("active", info.active);
+    pill.classList.toggle("verified", info.verified === true);
+    pill.setAttribute("data-tip", info.tooltip);
+    textEl.textContent = info.fullText;
+    if (dot) {
+      dot.classList.toggle("active", info.active);
+    }
+  }
+
+  // 2. Update/insert inline Brain status card inside Control conversation feed
   const stream = $("#chatStream");
   if (!stream) return;
   const empty = stream.querySelector(".empty-note, .stream-empty");
   if (empty) empty.remove();
+
+  let row = state.activeBrainStreamRow;
+  if (!row || !stream.contains(row)) {
+    row = document.createElement("div");
+    row.className = "msg-brain-card";
+    stream.appendChild(row);
+    state.activeBrainStreamRow = row;
+  }
+
+  row.classList.toggle("done", !info.active);
+  row.classList.toggle("verified", info.verified === true);
+  const iconHtml = info.active
+    ? '<span class="brain-activity-dot active" aria-hidden="true"></span>'
+    : info.verified === true
+    ? ICONS.checkCircle
+    : ICONS.sparkles;
+
+  row.innerHTML = `
+    ${iconHtml}
+    <span>${escapeHtml(info.label)}</span>
+    ${info.latencyText ? `<span class="msg-brain-card-latency">${escapeHtml(info.latencyText)}</span>` : ""}
+  `;
+  row.scrollIntoView({ behavior: "smooth", block: "end" });
+
+  if (!info.active) {
+    state.activeBrainStreamRow = null;
+  }
+}
+
+function syncScreenWatchUI(enabled) {
+  const on = Boolean(enabled);
+  const btn = $("#screenWatchBtn");
+  const iconEl = $("#screenWatchIcon");
+  const labelEl = $("#screenWatchLabel");
+  if (btn) {
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.disabled = state.togglingScreenWatch;
+    btn.setAttribute(
+      "data-tip",
+      on
+        ? "Proactive Screen Watch: On — Click to pause automatic screen reactions"
+        : "Proactive Screen Watch: Off — Click to observe settled screen changes"
+    );
+  }
+  if (iconEl) iconEl.innerHTML = on ? ICONS.eye : ICONS.eyeOff;
+  if (labelEl) labelEl.textContent = on ? "Screen Watch" : "Watch Off";
+
+  const chk = $("#glProactiveScreenWatch");
+  if (chk) chk.checked = on;
+}
+
+async function setProactiveScreenWatch(nextVal) {
+  if (state.togglingScreenWatch) return;
+  state.togglingScreenWatch = true;
+  syncScreenWatchUI(nextVal);
+  try {
+    await api("/api/config", {
+      method: "PATCH",
+      body: JSON.stringify({ proactive_screen_watch: Boolean(nextVal) }),
+    });
+    showToast(nextVal ? "Proactive Screen Watch enabled" : "Proactive Screen Watch paused");
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, true);
+    syncScreenWatchUI(state.data?.config?.proactive_screen_watch !== false);
+  } finally {
+    state.togglingScreenWatch = false;
+    syncScreenWatchUI(state.data?.config?.proactive_screen_watch !== false);
+  }
+}
+
+/* --- Mirrored Live Action Confirmation Card in Web Console --- */
+
+function setLiveConfirmDisabled(disabled) {
+  ["#liveConfirmAltBtn", "#liveConfirmDenyBtn", "#liveConfirmApproveBtn"].forEach((sel) => {
+    const b = $(sel);
+    if (b) b.disabled = disabled;
+  });
+}
+
+function hideLiveConfirmation() {
+  state.activeLiveConfirm = null;
+  state.submittingLiveConfirm = false;
+  setLiveConfirmDisabled(false);
+  const wrap = $("#liveConfirmWrap");
+  const card = $("#liveConfirmCard");
+  if (wrap) wrap.classList.add("hidden");
+  if (card) card.setAttribute("aria-hidden", "true");
+}
+
+function showLiveConfirmation(payload) {
+  if (!payload || typeof payload !== "object" || !payload.confirm_id) return;
+  state.activeLiveConfirm = payload;
+  state.submittingLiveConfirm = false;
+  setLiveConfirmDisabled(false);
+
+  const wrap = $("#liveConfirmWrap");
+  const card = $("#liveConfirmCard");
+  if (!wrap || !card) return;
+
+  const risk = String(payload.risk_level || "high").toLowerCase();
+  card.dataset.risk = risk;
+  card.dataset.confirmId = String(payload.confirm_id);
+  card.setAttribute("aria-hidden", "false");
+
+  const titleEl = $("#liveConfirmTitle");
+  if (titleEl) titleEl.textContent = String(payload.title || "Confirm Action?");
+
+  const riskEl = $("#liveConfirmRisk");
+  if (riskEl) {
+    riskEl.textContent =
+      risk === "critical"
+        ? "Critical"
+        : risk === "high"
+        ? "High Risk"
+        : risk === "medium"
+        ? "Caution"
+        : "Confirm";
+  }
+
+  const detailEl = $("#liveConfirmDetail");
+  const detailText = String(payload.detail || "").trim();
+  if (detailEl) {
+    if (detailText) {
+      detailEl.textContent = detailText;
+      detailEl.classList.remove("hidden");
+    } else {
+      detailEl.textContent = "";
+      detailEl.classList.add("hidden");
+    }
+  }
+
+  const reasonEl = $("#liveConfirmReason");
+  if (reasonEl) {
+    reasonEl.textContent = String(payload.reason || "Please confirm before Strata runs this action.");
+  }
+
+  const altBtn = $("#liveConfirmAltBtn");
+  const altLabel =
+    payload.safer_alternative && payload.safer_alternative.label
+      ? String(payload.safer_alternative.label).trim()
+      : "";
+  if (altBtn) {
+    if (altLabel) {
+      altBtn.innerHTML = `${ICONS.shieldCheck}<span>${escapeHtml(altLabel)}</span>`;
+      altBtn.classList.remove("hidden");
+    } else {
+      altBtn.innerHTML = "";
+      altBtn.classList.add("hidden");
+    }
+  }
+
+  wrap.classList.remove("hidden");
+}
+
+function resolveLiveConfirmation(payload) {
+  if (
+    state.activeLiveConfirm &&
+    payload &&
+    payload.confirm_id &&
+    String(payload.confirm_id) !== String(state.activeLiveConfirm.confirm_id)
+  ) {
+    return;
+  }
+  const hadActive = Boolean(state.activeLiveConfirm);
+  hideLiveConfirmation();
+  if (hadActive && payload && payload.message) {
+    showToast(payload.message);
+  }
+}
+
+async function submitLiveConfirmation(decision) {
+  if (!state.activeLiveConfirm || state.submittingLiveConfirm) return;
+  const confirmId = state.activeLiveConfirm.confirm_id;
+  state.submittingLiveConfirm = true;
+  setLiveConfirmDisabled(true);
+  try {
+    const res = await api(`/api/confirm/${encodeURIComponent(confirmId)}`, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    });
+    hideLiveConfirmation();
+    if (res && res.message) {
+      showToast(res.message);
+    } else if (decision === "deny") {
+      showToast("Action cancelled");
+    }
+  } catch (err) {
+    showToast(err.message, true);
+    state.submittingLiveConfirm = false;
+    setLiveConfirmDisabled(false);
+  }
+}
+
+function appendMessage(role, content, route = "", meta = null) {
+  const stream = $("#chatStream");
+  if (!stream) return;
+  const empty = stream.querySelector(".empty-note, .stream-empty");
+  if (empty) empty.remove();
+  const brainBadge = buildBrainBadgeHtml(meta);
   const row = document.createElement("div");
   row.className = `msg-row ${role}`;
   row.innerHTML = `
     <div class="msg-meta">
       <span class="msg-speaker">${role === "user" ? "You" : "Strata"}</span>
-      ${route ? `<span class="msg-route-pill">${escapeHtml(route)}</span>` : ""}
+      <span class="msg-meta-pills">
+        ${brainBadge}
+        ${route ? `<span class="msg-route-pill">${escapeHtml(route)}</span>` : ""}
+      </span>
     </div>
     <div class="msg-body">${escapeHtml(content)}</div>
   `;
@@ -1393,7 +1831,7 @@ function appendMessage(role, content, route = "") {
   row.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
-function updateLiveTranscriptMessage(role, content, route = "voice", isFinal = false) {
+function updateLiveTranscriptMessage(role, content, route = "voice", isFinal = false, meta = null) {
   const text = String(content || "").trim();
   if (!text) return;
   const stream = $("#chatStream");
@@ -1401,6 +1839,7 @@ function updateLiveTranscriptMessage(role, content, route = "voice", isFinal = f
   const empty = stream.querySelector(".empty-note, .stream-empty");
   if (empty) empty.remove();
 
+  const brainBadge = buildBrainBadgeHtml(meta);
   const liveAttr = `data-live-role="${role}"`;
   let row = stream.querySelector(`.msg-row.live-streaming[${liveAttr}]`);
   if (!row) {
@@ -1410,7 +1849,10 @@ function updateLiveTranscriptMessage(role, content, route = "voice", isFinal = f
     row.innerHTML = `
       <div class="msg-meta">
         <span class="msg-speaker">${role === "user" ? "You" : "Strata"}</span>
-        <span class="msg-route-pill">${escapeHtml(route)}</span>
+        <span class="msg-meta-pills">
+          ${brainBadge}
+          <span class="msg-route-pill">${escapeHtml(route)}</span>
+        </span>
       </div>
       <div class="msg-body"></div>
     `;
@@ -1418,8 +1860,10 @@ function updateLiveTranscriptMessage(role, content, route = "voice", isFinal = f
   }
   const bodyEl = row.querySelector(".msg-body");
   if (bodyEl) bodyEl.textContent = text;
-  const pillEl = row.querySelector(".msg-route-pill");
-  if (pillEl && route) pillEl.textContent = route;
+  const pillsEl = row.querySelector(".msg-meta-pills");
+  if (pillsEl) {
+    pillsEl.innerHTML = `${brainBadge}<span class="msg-route-pill">${escapeHtml(route)}</span>`;
+  }
 
   if (isFinal) {
     row.classList.remove("live-streaming");
@@ -1598,10 +2042,25 @@ function connectWs() {
       if (msg.type === "studio_updated" && msg.data) {
         renderStudioAsset(msg.data);
       } else if (msg.type === "voice_transcript" && msg.data) {
-        updateLiveTranscriptMessage(msg.data.role, msg.data.text, msg.data.route || "voice", Boolean(msg.data.final));
+        updateLiveTranscriptMessage(
+          msg.data.role,
+          msg.data.text,
+          msg.data.route || "voice",
+          Boolean(msg.data.final),
+          msg.data
+        );
+      } else if (msg.type === "confirmation_required" && msg.data) {
+        showLiveConfirmation(msg.data);
+      } else if (msg.type === "confirmation_resolved" && msg.data) {
+        resolveLiveConfirmation(msg.data);
+      } else if (msg.type === "brain_activity" && msg.data) {
+        renderBrainActivity(msg.data);
       } else if (msg.type === "workflow_saved") {
         refreshState().catch(() => {});
       } else if (msg.type === "safety_state" || msg.type === "voice_switched") {
+        if (msg.type === "safety_state" && msg.data && msg.data.hard_stopped) {
+          hideLiveConfirmation();
+        }
         refreshState().catch((err) => showToast(err.message, true));
       } else if (msg.type === "config_updated") {
         if (state.lastData && msg.data?.config) {
@@ -1805,6 +2264,19 @@ $("#commandForm")?.addEventListener("submit", async (e) => {
 });
 
 $("#voiceBtn")?.addEventListener("click", toggleVoice);
+
+$("#screenWatchBtn")?.addEventListener("click", () => {
+  const current = state.data?.config?.proactive_screen_watch !== false;
+  setProactiveScreenWatch(!current);
+});
+
+$("#glProactiveScreenWatch")?.addEventListener("change", (e) => {
+  setProactiveScreenWatch(Boolean(e.target.checked));
+});
+
+$("#liveConfirmAltBtn")?.addEventListener("click", () => submitLiveConfirmation("alternative"));
+$("#liveConfirmDenyBtn")?.addEventListener("click", () => submitLiveConfirmation("deny"));
+$("#liveConfirmApproveBtn")?.addEventListener("click", () => submitLiveConfirmation("approve"));
 
 $$(".seg-btn").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -2044,6 +2516,20 @@ $("#cpFetchModelsBtn")?.addEventListener("click", () => {
   fetchCustomProviderModels();
 });
 
+$("#cpTestConnectionBtn")?.addEventListener("click", () => {
+  testCustomProviderConnection();
+});
+
+// Clear a stale connection-test result as soon as the entered settings change
+["#cpBaseUrlInput", "#cpKeysInput", "#cpNameInput", "#cpManualModelInput"].forEach((sel) => {
+  $(sel)?.addEventListener("input", () => {
+    clearCpTestNotice();
+  });
+});
+$("#cpRequiresKey")?.addEventListener("change", () => {
+  clearCpTestNotice();
+});
+
 $("#cpToggleManualBtn")?.addEventListener("click", () => {
   state.cpManualInput = !state.cpManualInput;
   renderCpModelsEditor();
@@ -2206,7 +2692,11 @@ async function saveGeminiLiveSettings(forceActivate = false) {
   const geminiVoice = state.selects.geminiVoice.getValue() || "Aoede";
   const keyVal = $("#glGeminiKeyInput").value.trim();
 
-  const patch = { voice_provider, gemini_live_model };
+  const patch = {
+    voice_provider,
+    gemini_live_model,
+    proactive_screen_watch: Boolean($("#glProactiveScreenWatch")?.checked ?? true),
+  };
   if (voice_provider === "gemini-live") {
     patch.active_voice_id = geminiVoice;
   }

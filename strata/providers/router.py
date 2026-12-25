@@ -14,6 +14,46 @@ from strata.config import CustomProvider, StrataConfig, format_model_display_nam
 from strata.providers.keys import KeyPoolManager
 
 
+_HTTP_STATUS_LABELS: dict[int, str] = {
+    400: "HTTP 400 Bad Request",
+    401: "HTTP 401 Unauthorized",
+    403: "HTTP 403 Forbidden",
+    404: "HTTP 404 Not Found",
+    422: "HTTP 422 Unprocessable Entity",
+    429: "HTTP 429 Rate Limited",
+}
+
+
+def _friendly_http_error(exc: httpx.HTTPStatusError) -> tuple[int | None, str]:
+    """Returns ``(status_code, message)`` with provider error details extracted when present."""
+    resp = exc.response
+    code = resp.status_code if resp is not None else None
+    detail = ""
+    if resp is not None:
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                err = data.get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or err.get("code") or "")
+                elif isinstance(err, str):
+                    detail = err
+                elif data.get("detail"):
+                    detail = str(data.get("detail"))
+                elif data.get("message"):
+                    detail = str(data.get("message"))
+        except Exception:
+            detail = (resp.text or "").strip()[:160]
+    if code in _HTTP_STATUS_LABELS:
+        label = _HTTP_STATUS_LABELS[code]
+    elif code and code >= 500:
+        label = f"HTTP {code} Server Error"
+    else:
+        label = f"HTTP {code}" if code else "HTTP error"
+    detail = " ".join(detail.split())[:180]
+    return code, f"{label}{': ' + detail if detail else ''}"
+
+
 class ProviderInfo:
     def __init__(
         self,
@@ -297,24 +337,157 @@ class ModelRouter:
             return await self.key_pool.execute_with_failover(cp.pool_key, _call)
         return await _call("")
 
+    async def test_connection(
+        self,
+        *,
+        base_url: str,
+        api_format: str = "openai_compatible",
+        model: str = "",
+        api_keys: str | list[str] = "",
+        provider_id: str | None = None,
+        requires_api_key: bool = True,
+        extra_headers: dict[str, str] | None = None,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        """Verifies a working chat completion using the supplied (possibly unsaved) endpoint settings.
+
+        Sends a minimal ``"Reply with OK."`` completion through the entered base URL / API format /
+        model / API key(s) and returns ``{ok, latency_ms, model, reply, error, status_code}``.
+        Multiple keys are tried in order for auth, rate-limit, and server failures before reporting
+        the last error. When ``api_keys`` is empty and ``provider_id`` refers to a saved provider,
+        its stored key pool is used.
+        """
+        clean_base = (base_url or "").strip().rstrip("/")
+        if not re.match(r"^https?://", clean_base, re.IGNORECASE):
+            return {
+                "ok": False,
+                "latency_ms": 0,
+                "model": (model or "").strip(),
+                "reply": "",
+                "error": "Base URL must start with http:// or https://",
+                "status_code": None,
+            }
+
+        keys: list[str] = []
+        if isinstance(api_keys, list):
+            keys = [str(k).strip() for k in api_keys if str(k).strip()]
+        elif isinstance(api_keys, str):
+            keys = [k.strip() for k in re.split(r"[\r\n,]+", api_keys) if k.strip()]
+
+        saved = self.config.get_custom_provider(provider_id) if provider_id else None
+        if not keys and saved is not None:
+            keys = [k for k, _ in self.key_pool.get_candidates(saved.pool_key)]
+
+        chosen_model = (model or "").strip()
+        if not chosen_model and saved is not None:
+            chosen_model = saved.default_model.strip()
+        if not chosen_model and saved is not None:
+            effective = saved.effective_models()
+            chosen_model = effective[0].id if effective else ""
+        if not chosen_model:
+            return {
+                "ok": False,
+                "latency_ms": 0,
+                "model": "",
+                "reply": "",
+                "error": "Select or enter a model before testing the connection.",
+                "status_code": None,
+            }
+        if requires_api_key and not keys:
+            return {
+                "ok": False,
+                "latency_ms": 0,
+                "model": chosen_model,
+                "reply": "",
+                "error": "Add an API key before testing the connection.",
+                "status_code": None,
+            }
+
+        merged_headers: dict[str, str] = {}
+        if saved is not None:
+            merged_headers.update(saved.extra_headers)
+        if extra_headers:
+            merged_headers.update(extra_headers)
+        fmt = (api_format or (saved.api_format if saved is not None else "openai_compatible") or "openai_compatible").strip()
+        system_prompt = "You are a connectivity check. Reply concisely with OK."
+
+        candidates = keys or [""]
+        t0 = time.perf_counter()
+        last_error = "Connection test failed."
+        last_status: int | None = None
+
+        for idx, key in enumerate(candidates):
+            try:
+                if fmt == "anthropic_compatible":
+                    reply = await self._call_anthropic_compat(
+                        clean_base,
+                        key,
+                        chosen_model,
+                        "Reply with OK.",
+                        system_prompt,
+                        timeout,
+                        extra_headers=merged_headers or None,
+                    )
+                else:
+                    reply = await self._call_openai_compat(
+                        clean_base,
+                        key,
+                        chosen_model,
+                        "Reply with OK.",
+                        system_prompt,
+                        timeout,
+                        extra_headers=merged_headers or None,
+                    )
+                ms = int(round((time.perf_counter() - t0) * 1000))
+                return {
+                    "ok": True,
+                    "latency_ms": ms,
+                    "model": chosen_model,
+                    "reply": (reply or "").strip()[:160],
+                    "error": "",
+                    "status_code": 200,
+                }
+            except httpx.HTTPStatusError as exc:
+                last_status, last_error = _friendly_http_error(exc)
+                if last_status in (401, 403, 429, 500, 502, 503, 504) and idx + 1 < len(candidates):
+                    continue
+                break
+            except httpx.TimeoutException:
+                last_status = None
+                last_error = f"Connection timed out after {int(timeout)}s."
+                break
+            except httpx.HTTPError as exc:
+                last_status = None
+                last_error = f"Could not connect to {clean_base}: {str(exc)[:160]}"
+                break
+            except Exception as exc:
+                last_status = None
+                last_error = str(exc)[:200] or exc.__class__.__name__
+                break
+
+        ms = int(round((time.perf_counter() - t0) * 1000))
+        return {
+            "ok": False,
+            "latency_ms": ms,
+            "model": chosen_model,
+            "reply": "",
+            "error": last_error,
+            "status_code": last_status,
+        }
+
     async def test_custom_provider(self, provider_id: str, timeout: float = 12.0) -> dict[str, Any]:
         cp = self.config.get_custom_provider(provider_id)
         if cp is None:
             raise ValueError(f"Custom provider '{provider_id}' not found.")
-        t0 = time.perf_counter()
-        try:
-            reply = await self._invoke_custom(
-                cp,
-                cp.default_model,
-                "Reply with OK.",
-                "You are a connectivity check. Reply concisely with OK.",
-                timeout,
-            )
-            ms = int(round((time.perf_counter() - t0) * 1000))
-            return {"ok": True, "latency_ms": ms, "reply": reply[:160], "error": ""}
-        except Exception as exc:
-            ms = int(round((time.perf_counter() - t0) * 1000))
-            return {"ok": False, "latency_ms": ms, "reply": "", "error": str(exc)[:240]}
+        return await self.test_connection(
+            base_url=cp.base_url,
+            api_format=cp.api_format,
+            model=cp.default_model,
+            api_keys="",
+            provider_id=provider_id,
+            requires_api_key=cp.requires_api_key,
+            timeout=timeout,
+        )
 
     async def fetch_custom_models(
         self,

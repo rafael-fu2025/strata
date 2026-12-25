@@ -202,14 +202,57 @@
                 </div>
               </div>
 
+              <!-- Mirrored Custom Confirmation Dialog for Live Actions -->
+              <div class="console-confirm-wrap hidden" id="liveConfirmWrap">
+                <div
+                  class="console-confirm-card"
+                  id="liveConfirmCard"
+                  role="alertdialog"
+                  aria-labelledby="liveConfirmTitle"
+                  aria-describedby="liveConfirmReason"
+                  aria-hidden="true"
+                >
+                  <div class="console-confirm-head">
+                    <span class="console-confirm-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                    </span>
+                    <div class="console-confirm-copy">
+                      <div class="console-confirm-title-row">
+                        <span class="console-confirm-title" id="liveConfirmTitle">Confirm Action?</span>
+                        <span class="console-confirm-risk" id="liveConfirmRisk">High Risk</span>
+                      </div>
+                      <div class="console-confirm-detail hidden" id="liveConfirmDetail"></div>
+                    </div>
+                  </div>
+                  <p class="console-confirm-reason" id="liveConfirmReason"></p>
+                  <div class="console-confirm-actions">
+                    <button type="button" class="btn-confirm-alt hidden" id="liveConfirmAltBtn"></button>
+                    <div class="console-confirm-btn-pair">
+                      <button type="button" class="btn-subtle" id="liveConfirmDenyBtn">Cancel</button>
+                      <button type="button" class="btn-confirm-danger" id="liveConfirmApproveBtn">Confirm</button>
+                    </div>
+                  </div>
+                  <div class="console-confirm-hint">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                    <span>Click a button or say Yes / Cancel</span>
+                  </div>
+                </div>
+              </div>
+
               <!-- Folio-inspired Anchored Composer Card -->
               <div class="composer-wrap">
                 <div class="composer-tray">
                   <div class="composer-top-row">
-                    <span class="composer-pill" id="composerProviderPill">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-                      <span id="composerProviderText">Local Core</span>
-                    </span>
+                    <div class="composer-top-left">
+                      <span class="composer-pill" id="composerProviderPill">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                        <span id="composerProviderText">Local Core</span>
+                      </span>
+                      <span class="brain-activity-pill hidden" id="brainActivityPill" role="status" aria-live="polite">
+                        <span class="brain-activity-dot" id="brainActivityDot" aria-hidden="true"></span>
+                        <span id="brainActivityText"></span>
+                      </span>
+                    </div>
                     <span class="composer-hint">Press <kbd class="kbd-tag">/</kbd> to focus · <kbd class="kbd-tag">Esc×2</kbd> hard stop</span>
                   </div>
 
@@ -232,6 +275,19 @@
                         >
                           <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
                           <span id="voiceBtnLabel">Voice</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-watch active"
+                          id="screenWatchBtn"
+                          aria-pressed="true"
+                          data-tip="Proactive Screen Watch: On — Click to pause automatic screen reactions"
+                        >
+                          <span class="btn-watch-icon" id="screenWatchIcon" aria-hidden="true">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+                          </span>
+                          <span id="screenWatchLabel">Screen Watch</span>
+                          <span class="btn-watch-dot" aria-hidden="true"></span>
                         </button>
                       </div>
                       <div class="composer-toolbar-right">
@@ -518,8 +574,16 @@
 
                 <div class="form-actions">
                   <button type="submit" class="btn-primary" id="cpSubmitBtn">Add Custom Provider</button>
+                  <button type="button" class="btn-subtle" id="cpTestConnectionBtn" data-tip="Send a test prompt using the currently entered endpoint, key, and model">
+                    <span class="cp-fetch-icon" id="cpTestConnectionIcon" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+                    </span>
+                    <span id="cpTestConnectionLabel">Test Connection</span>
+                  </button>
                   <button type="button" class="btn-subtle hidden" id="cpCancelEditBtn">Cancel Edit</button>
                 </div>
+
+                <div class="cp-test-notice hidden" id="cpTestNotice" role="status" aria-live="polite"></div>
 
                 <div class="key-pool-list" id="customProviderList"></div>
               </form>
@@ -624,6 +688,13 @@
                   <span>Model: <strong class="num" id="glActiveModelText">gemini-4-live</strong></span>
                   <span>Latency: <strong class="num">~210ms</strong></span>
                   <span>Status: <strong class="num" id="glSessionReadyText">Key Needed</strong></span>
+                </div>
+
+                <div class="check-row spaced-top">
+                  <label class="check-label" data-tip="Automatically watch and react once when settled screen changes occur during Live sessions">
+                    <input type="checkbox" id="glProactiveScreenWatch" checked />
+                    <span>Proactive Screen Watch — observe &amp; respond to settled screen changes</span>
+                  </label>
                 </div>
 
                 <div class="form-actions">
