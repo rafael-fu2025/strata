@@ -756,3 +756,17 @@ def test_ws_freehand_and_draw_on_canvas_with_grounded_target(
     starts = [c for c in cursor_evs if c.get("action") == "drag_start"]
     assert starts and starts[-1]["x"] == -1600 and starts[-1]["y"] == 240
     assert starts[-1]["screen_origin_x"] == -1920 and starts[-1]["monitor_index"] == 2
+
+
+def test_ws_draw_window_hint_uses_screenshot_coordinates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A small window must not shift points the model read off the full screenshot."""
+    from types import SimpleNamespace
+
+    from strata.desktop.controller import DesktopController
+
+    win = SimpleNamespace(title="Canvas", x=300, y=200, width=800, height=600, monitor_index=1, process_name="chrome")
+    monkeypatch.setattr(DesktopController, "find_window", lambda self, *a, **k: win)
+    calls = [{"id": "w1", "name": "draw_on_canvas", "args": {"points": [[500, 500], [600, 600]], "window_hint": "Canvas"}}]
+    *_, fn_resps, _sent = _run_live_tool_calls(tmp_path, monkeypatch, calls)
+    bounds = fn_resps["w1"]["bounds"]
+    assert bounds["source"] == "monitor" and (bounds["x"], bounds["y"]) == (0, 0)

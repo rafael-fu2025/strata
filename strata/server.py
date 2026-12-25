@@ -890,7 +890,7 @@ def build_gemini_live_tool_declarations() -> list[dict[str, Any]]:
                 "properties": {
                     "points": {
                         "type": "ARRAY",
-                        "description": "Stroke path as [x, y] pairs normalized 0..1000 relative to the resolved canvas bounds (target rect, window rect, or primary monitor). Minimum 2 points.",
+                        "description": "Stroke path as [x, y] pairs normalized 0..1000 relative to the target element if 'target' is set, otherwise to the whole screenshot you see. Minimum 2 points.",
                         "items": {"type": "ARRAY", "items": {"type": "NUMBER"}},
                     },
                     "window_hint": {
@@ -2461,21 +2461,14 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
                         except Exception:
                             win_info = None
                         if win_info is not None:
-                            bounds = ink_geom.resolve_canvas_bounds(window=win_info)
                             win_title = str(getattr(win_info, "title", "") or window_hint)
-                            mon = next(
-                                (
-                                    m
-                                    for m in mons
-                                    if int(getattr(m, "index", 0) or 0)
-                                    == int(getattr(win_info, "monitor_index", 1) or 1)
-                                ),
-                                primary,
-                            )
-                            if mon is not None:
-                                cursor_meta = ink_geom.monitor_viewport_meta(monitor=mon)
                     if bounds is None:
-                        bounds = ink_geom.resolve_canvas_bounds(monitor=primary)
+                        # Without a grounded target, points refer to the screenshot the model was sent
+                        if len(mons) > 1:
+                            vd = agent.desktop.get_virtual_desktop()
+                            bounds = ink_geom.resolve_canvas_bounds(monitor=vd)
+                        else:
+                            bounds = ink_geom.resolve_canvas_bounds(monitor=primary)
                         if primary is not None:
                             cursor_meta = ink_geom.monitor_viewport_meta(monitor=primary)
                     if not win_title:
@@ -2948,6 +2941,31 @@ def create_app(data_dir: Path | None = None, headless: bool | None = None) -> Fa
                             continue
 
                         takeover_state["consecutive_waits"] = 0
+
+                        # Never act on a plan that failed the model's own self-check
+                        if not plan.verified:
+                            rejected = int(takeover_state.get("unverified_count") or 0) + 1
+                            takeover_state["unverified_count"] = rejected
+                            takeover_state["last_attempt_note"] = (
+                                "Previous plan was NOT executed because it failed verification: "
+                                f"{plan.verification_note or 'unverified'}. Look again and choose a different action."
+                            )
+                            if rejected >= 3:
+                                takeover_state["active"] = False
+                                takeover_state["unverified_count"] = 0
+                                live_budget.grant(1)
+                                await _send_upstream(
+                                    {
+                                        "clientContent": {
+                                            "turns": [{"role": "user", "parts": [{"text": "[Takeover stopped: could not verify a safe move. Tell the user once in <= 8 words.]"}]}],
+                                            "turnComplete": True,
+                                        }
+                                    }
+                                )
+                            else:
+                                takeover_state["needs_immediate_step"] = True
+                            continue
+                        takeover_state["unverified_count"] = 0
                         cap_ox = int(rec.get("capture_origin_x") or 0)
                         cap_oy = int(rec.get("capture_origin_y") or 0)
                         cap_w = max(1, int(rec.get("capture_width") or 1920))
