@@ -1172,7 +1172,7 @@ class CustomAIAnalyst:
 
         Captures the target window directly with a 0..1000 coordinate ruler grid and returns
         both the verified next action AND exact normalized `from_xy`/`to_xy` coordinates in ONE
-        fast no-thinking vision call (eliminating any second grounding LLM round-trip).
+        vision call (model reasoning left on) (eliminating any second grounding LLM round-trip).
         """
         t0 = time.perf_counter()
         cfg = desktop.config or self.config or StrataConfig()
@@ -1253,8 +1253,9 @@ class CustomAIAnalyst:
                 _SYSTEM_PROMPT,
                 takeover_prompt,
                 temperature=0.0,
-                max_tokens=1800,
-                no_thinking=True,
+                max_tokens=6000,
+                # Board and canvas moves need reasoning; accuracy matters more than latency here.
+                no_thinking=False,
             )
         except Exception as exc:
             return BrainAnalysisResult(
