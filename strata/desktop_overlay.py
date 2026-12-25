@@ -151,11 +151,19 @@ def build_overlay_url(
     return f"{base}{clean_path}"
 
 
+def _module_available(module_name: str) -> bool:
+    """Return True if a (possibly dotted) module can be found without importing it or raising."""
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ModuleNotFoundError, ValueError):
+        return False
+
+
 def is_overlay_backend_available() -> tuple[bool, str]:
     """Check whether the native PySide6 QtWebEngine overlay backend is installed."""
-    has_widgets = importlib.util.find_spec("PySide6.QtWidgets") is not None
-    has_webengine = importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None
-    has_webchannel = importlib.util.find_spec("PySide6.QtWebChannel") is not None
+    has_widgets = _module_available("PySide6.QtWidgets")
+    has_webengine = _module_available("PySide6.QtWebEngineWidgets")
+    has_webchannel = _module_available("PySide6.QtWebChannel")
     if has_widgets and has_webengine and has_webchannel:
         return True, "pyside6-webengine"
     missing = []

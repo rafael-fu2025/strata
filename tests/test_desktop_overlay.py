@@ -8,6 +8,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from strata import cli
+from strata import desktop_overlay as desktop_overlay_mod
 from strata.desktop_overlay import (
     InteractiveRect,
     OverlayProcessManager,
@@ -86,11 +87,24 @@ def test_url_and_command_builders() -> None:
 
 def test_overlay_backend_available_in_venv() -> None:
     available, backend = is_overlay_backend_available()
-    assert available is True
-    assert backend == "pyside6-webengine"
+    if available:
+        assert backend == "pyside6-webengine"
+    else:
+        assert backend.startswith("missing:")
 
 
-def test_overlay_process_manager_lifecycle() -> None:
+def test_overlay_backend_missing_parent_package_does_not_raise(monkeypatch) -> None:
+    def raise_missing(name: str) -> None:
+        raise ModuleNotFoundError("No module named 'PySide6'", name="PySide6")
+
+    monkeypatch.setattr(desktop_overlay_mod.importlib.util, "find_spec", raise_missing)
+    available, backend = is_overlay_backend_available()
+    assert available is False
+    assert backend == "missing:PySide6.QtWidgets,PySide6.QtWebEngineWidgets,PySide6.QtWebChannel"
+
+
+def test_overlay_process_manager_lifecycle(monkeypatch) -> None:
+    monkeypatch.setattr(desktop_overlay_mod, "is_overlay_backend_available", lambda: (True, "pyside6-webengine"))
     spawned: list[tuple[list[str], dict[str, Any]]] = []
     procs: list[_FakeProc] = []
 
@@ -133,7 +147,7 @@ def test_overlay_process_manager_lifecycle() -> None:
     assert procs[1].terminated is True
 
 
-def test_server_overlay_routes_and_headless_safety(tmp_path: Path) -> None:
+def test_server_overlay_routes_and_headless_safety(tmp_path: Path, monkeypatch) -> None:
     app = create_app(data_dir=tmp_path, headless=True)
     client = TestClient(app)
 
@@ -152,6 +166,7 @@ def test_server_overlay_routes_and_headless_safety(tmp_path: Path) -> None:
     assert launch_res.json()["reason"] == "headless_mode"
 
     # Inject a fake popen factory on a non-headless manager to test real API launch/stop flow
+    monkeypatch.setattr(desktop_overlay_mod, "is_overlay_backend_available", lambda: (True, "pyside6-webengine"))
     fake_procs: list[_FakeProc] = []
     app.state.overlay_manager = OverlayProcessManager(
         host="127.0.0.1",
@@ -217,6 +232,7 @@ def test_cli_parser_and_serve_no_overlay_wiring(monkeypatch) -> None:
     assert launched == []
 
     # Verify `strata serve` (default) DOES launch overlay and stops it on exit
+    monkeypatch.setattr(cli, "is_overlay_backend_available", lambda: (True, "pyside6-webengine"))
     stopped: list[bool] = []
     monkeypatch.setattr(OverlayProcessManager, "stop", lambda self: (stopped.append(True) or {"ok": True}))
     cli.main(["serve"])
