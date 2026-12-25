@@ -1,4 +1,8 @@
-# Strata
+<p align="center">
+  <img src="strata/web/strata-icon.png" alt="Strata logo" width="112" height="112" />
+</p>
+
+<h1 align="center">Strata</h1>
 
 **Strata** is an open-source, model-agnostic desktop AI agent designed as a transparent, modular alternative to ChatGPT Skydive and Hover — running on Windows, macOS, and Linux with your existing AI subscriptions or local models.
 
