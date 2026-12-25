@@ -237,7 +237,9 @@
             ? `<span class="st-opt-dot ${opt.status ? "ready" : ""}"></span>`
             : "";
         const meta = opt.meta ? `<span class="st-opt-meta">${escapeText(opt.meta)}</span>` : "";
-        const check = opt.value === this.value ? `<span class="st-opt-check" aria-hidden="true">✓</span>` : "";
+        const check = opt.value === this.value
+          ? `<span class="st-opt-check" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>`
+          : "";
 
         btn.innerHTML = `
           <span class="st-opt-main">${dot}<span>${escapeText(opt.label)}</span></span>
@@ -332,7 +334,8 @@
     document.querySelectorAll(".secret-shell").forEach((shell) => {
       const input = shell.querySelector("input");
       const btn = shell.querySelector(".secret-toggle");
-      if (!input || !btn) return;
+      if (!input || !btn || btn.dataset.secretBound) return;
+      btn.dataset.secretBound = "1";
       btn.addEventListener("click", () => {
         const isHidden = input.type === "password";
         input.type = isHidden ? "text" : "password";

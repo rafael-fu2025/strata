@@ -1,346 +1,728 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-app="STRATA">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Strata</title>
+  <link rel="icon" href="data:," />
+  <title>Strata — Desktop AI Agent</title>
+  <link rel="icon" type="image/png" href="/static/strata-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    try {
+      if (localStorage.getItem("strata-theme") === "dark") {
+        document.documentElement.classList.add("dark");
+      }
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- Unified Command Bar -->
-  <header class="command-bar" id="commandBar">
-    <button
-      type="button"
-      class="brand-cluster"
-      id="systemMenuBtn"
-      aria-haspopup="menu"
-      data-tip="Strata system menu"
-      data-kbd="Menu"
-    >
-      <span class="live-dot" id="wsDot" aria-label="Connection status"></span>
-      <span class="wordmark">STRATA</span>
-      <span class="st-select-caret" aria-hidden="true"></span>
-    </button>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="sidebar-backdrop hidden" id="sidebarBackdrop"></div>
 
-    <form class="command-form" id="commandForm">
-      <div class="input-shell">
-        <input
-          type="text"
-          id="commandInput"
-          placeholder="Ask, click, research, generate in Studio, or save a workflow..."
-          autocomplete="off"
-          aria-label="Strata command input"
-        />
-        <kbd class="key-hint" aria-hidden="true">/</kbd>
-      </div>
-      <button
-        type="button"
-        class="btn-icon"
-        id="voiceBtn"
-        data-tip="Toggle full-duplex voice (barge-in enabled)"
-      >
-        <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span id="voiceBtnLabel">Voice</span>
-      </button>
-      <button type="submit" class="btn-primary" id="runBtn" data-tip="Execute command" data-kbd="Enter">Run</button>
-    </form>
-
-    <div class="bar-controls">
-      <div
-        class="segmented"
-        id="modeSwitch"
-        role="group"
-        aria-label="Execution safety mode"
-        data-tip="Safe holds risky clicks; YOLO runs without confirmation"
-      >
-        <span class="segmented-thumb" id="modeThumb" aria-hidden="true"></span>
-        <button type="button" class="seg-btn active" data-mode="safety">Safe</button>
-        <button type="button" class="seg-btn" data-mode="yolo">YOLO</button>
+    <!-- Left Editorial Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+      <div class="sidebar-head">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="/static/strata-icon.png" alt="" width="26" height="26" />
+          </span>
+          <span class="brand-name">Strata</span>
+          <span class="status-pill" id="statusPill">
+            <span class="live-dot" id="wsDot" aria-label="Connection status"></span>
+            <span id="statusText">Ready</span>
+          </span>
+        </div>
+        <button type="button" class="icon-btn mobile-only" id="sidebarCloseBtn" aria-label="Close sidebar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
 
-      <button type="button" class="btn-stop" id="stopBtn" data-tip="Emergency hard stop" data-kbd="Esc ×2">
-        Stop <kbd>Esc×2</kbd>
-      </button>
-      <button type="button" class="btn-resume hidden" id="resumeBtn" data-tip="Resume desktop execution">Resume</button>
+      <div class="sidebar-actions">
+        <button type="button" class="btn-sidebar-primary" id="newCommandBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          <span>New Command</span>
+        </button>
+        <button type="button" class="btn-sidebar-search" id="quickFocusBtn" data-tip="Focus command composer" data-kbd="/">
+          <span class="btn-sidebar-search-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>Quick command...</span>
+          </span>
+          <kbd class="kbd-tag">/</kbd>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" role="tablist" id="consoleNav">
+        <div class="nav-section">
+          <div class="nav-section-label">Workspace</div>
+          <button type="button" class="nav-tab active" data-tab="control" role="tab" aria-selected="true" data-tip="Live command stream" data-kbd="Alt+1">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+              <span>Control</span>
+            </span>
+            <span class="nav-count num" id="count-control">0</span>
+          </button>
+
+          <button type="button" class="nav-tab" data-tab="studio" role="tab" aria-selected="false" data-tip="Image darkroom &amp; adjustments" data-kbd="Alt+2">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              <span>Studio</span>
+            </span>
+            <span class="nav-count num" id="count-studio">0</span>
+          </button>
+
+          <button type="button" class="nav-tab" data-tab="research" role="tab" aria-selected="false" data-tip="Firecrawl clean Markdown" data-kbd="Alt+3">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <span>Research</span>
+            </span>
+            <span class="nav-count num" id="count-research">0</span>
+          </button>
+
+          <button type="button" class="nav-tab" data-tab="workflows" role="tab" aria-selected="false" data-tip="Saved skills &amp; reminders" data-kbd="Alt+4">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+              <span>Workflows</span>
+            </span>
+            <span class="nav-count num" id="count-workflows">0</span>
+          </button>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-label">System</div>
+          <button type="button" class="nav-tab" data-tab="providers" role="tab" aria-selected="false" data-tip="Models, keys, voice &amp; privacy" data-kbd="Alt+5">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>Providers</span>
+            </span>
+            <span class="nav-count num" id="count-providers">0</span>
+          </button>
+
+          <button type="button" class="nav-tab" data-tab="voicelab" role="tab" aria-selected="false" data-tip="Autonomous voice test runner" data-kbd="Alt+6">
+            <span class="nav-tab-left">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
+              <span>Voice Lab</span>
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="sidebar-provider-card" id="sidebarProviderBtn" data-tip="Configure active provider">
+          <div class="sidebar-provider-top">
+            <span class="sidebar-provider-label">Active Model</span>
+            <span class="sidebar-provider-badge" id="sidebarDecisionBadge">local</span>
+          </div>
+          <div class="sidebar-provider-name" id="sidebarProviderName">Detecting...</div>
+          <div class="sidebar-provider-meta num hidden" id="sidebarProviderMeta"></div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Editorial Canvas -->
+    <div class="main-shell">
+      <header class="topbar" id="commandBar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn" id="sidebarToggleBtn" data-tip="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+          </button>
+          <div class="topbar-title-group">
+            <h1 class="topbar-title" id="viewTitle">Control</h1>
+            <span class="topbar-subtitle" id="viewSubtitle">Command stream &amp; desktop agent</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div
+            class="segmented"
+            id="modeSwitch"
+            role="group"
+            aria-label="Execution safety mode"
+            data-tip="Safe holds risky clicks; YOLO runs without confirmation"
+          >
+            <button type="button" class="seg-btn active" data-mode="safety">Safe</button>
+            <button type="button" class="seg-btn" data-mode="yolo">YOLO</button>
+          </div>
+
+          <button type="button" class="btn-subtle" id="overlayLaunchBtn" data-tip="Launch native Desktop Overlay (Liquid Pill &amp; Cursor)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><rect width="6" height="2.5" x="9" y="6" rx="1.25"/></svg>
+            <span id="overlayLaunchLabel">Overlay</span>
+          </button>
+
+          <button type="button" class="btn-subtle" id="inspectorToggleBtn" data-tip="Toggle Decision 2 Telemetry Drawer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Inspector</span>
+          </button>
+
+          <button type="button" class="btn-stop" id="stopBtn" data-tip="Emergency hard stop" data-kbd="Esc ×2">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="5" y="5" rx="2"/></svg>
+            <span>Stop</span>
+          </button>
+          <button type="button" class="btn-resume hidden" id="resumeBtn" data-tip="Resume desktop execution">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+            <span>Resume</span>
+          </button>
+
+          <div class="topbar-divider"></div>
+
+          <button type="button" class="icon-btn" id="themeToggleBtn" data-tip="Switch theme" aria-label="Toggle color theme">
+            <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+
+          <button type="button" class="icon-btn" id="systemMenuBtn" aria-haspopup="menu" data-tip="System actions" aria-label="System menu">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          </button>
+        </div>
+
+        <div class="bar-progress" id="barProgress" aria-hidden="true"></div>
+      </header>
+
+      <!-- Workspace Panels -->
+      <main class="workspace">
+        <!-- 1. CONTROL -->
+        <section class="panel active" id="tab-control">
+          <div class="control-layout">
+            <div class="control-column">
+              <div class="control-scroll" id="controlScroll">
+                <div class="stream" id="chatStream"></div>
+
+                <div class="confirm-banner hidden" id="confirmBanner" role="alert">
+                  <div class="confirm-copy">
+                    <div class="confirm-title">Confirmation required</div>
+                    <div id="confirmMessage" class="muted-copy"></div>
+                  </div>
+                  <div class="row-actions">
+                    <button type="button" class="btn-primary" id="confirmApproveBtn">Approve</button>
+                    <button type="button" class="btn-subtle" id="confirmDenyBtn">Cancel</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Folio-inspired Anchored Composer Card -->
+              <div class="composer-wrap">
+                <div class="composer-tray">
+                  <div class="composer-top-row">
+                    <span class="composer-pill" id="composerProviderPill">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                      <span id="composerProviderText">Local Core</span>
+                    </span>
+                    <span class="composer-hint">Press <kbd class="kbd-tag">/</kbd> to focus · <kbd class="kbd-tag">Esc×2</kbd> hard stop</span>
+                  </div>
+
+                  <form class="composer-card" id="commandForm">
+                    <input
+                      type="text"
+                      id="commandInput"
+                      class="composer-input"
+                      placeholder="Ask, click, research, generate in Studio, or save a workflow..."
+                      autocomplete="off"
+                      aria-label="Strata command input"
+                    />
+                    <div class="composer-toolbar">
+                      <div class="composer-toolbar-left">
+                        <button
+                          type="button"
+                          class="btn-voice"
+                          id="voiceBtn"
+                          data-tip="Toggle full-duplex voice (barge-in enabled)"
+                        >
+                          <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                          <span id="voiceBtnLabel">Voice</span>
+                        </button>
+                      </div>
+                      <div class="composer-toolbar-right">
+                        <button type="submit" class="btn-send" id="runBtn" data-tip="Execute command" data-kbd="Enter" aria-label="Run command">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <aside class="inspector-drawer" id="inspectorDrawer" aria-label="Decision 2 Pre-Click Telemetry">
+              <div class="drawer-head">
+                <div class="drawer-title-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+                  <span class="drawer-title">Decision 2 Gate</span>
+                </div>
+                <button type="button" class="icon-btn" id="inspectorCloseBtn" aria-label="Close inspector">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+              </div>
+              <div class="drawer-body" id="telemetryView">
+                <div class="empty-card">
+                  <p class="empty-note">Pre-click 5-question scores appear here whenever a desktop click is evaluated.</p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 2. STUDIO -->
+        <section class="panel" id="tab-studio">
+          <div class="studio-layout">
+            <div class="studio-canvas-col">
+              <form class="inline-form" id="studioGenForm">
+                <input type="text" id="studioPromptInput" placeholder="Describe an infographic, diagram, or visual..." />
+                <button type="submit" class="btn-primary" id="studioGenBtn">Generate</button>
+              </form>
+
+              <div class="studio-stage" id="studioStage">
+                <p class="empty-note">Generate a visual to open the darkroom.</p>
+              </div>
+            </div>
+
+            <aside class="studio-rail">
+              <div class="rail-head">
+                <span class="drawer-title">Adjustments</span>
+                <button type="button" class="btn-subtle" id="studioResetBtn" data-tip="Reset all controls to 0.00">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                  <span>Reset</span>
+                </button>
+              </div>
+              <div class="sliders-list" id="studioSliders">
+                <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
+                  <div class="slider-meta"><span>Warmth</span><span class="num" id="val-warmth">0.00</span></div>
+                  <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="warmth" /></div>
+                </label>
+                <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
+                  <div class="slider-meta"><span>Exposure</span><span class="num" id="val-exposure">0.00</span></div>
+                  <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="exposure" /></div>
+                </label>
+                <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
+                  <div class="slider-meta"><span>Contrast</span><span class="num" id="val-contrast">0.00</span></div>
+                  <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="contrast" /></div>
+                </label>
+                <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
+                  <div class="slider-meta"><span>Saturation</span><span class="num" id="val-saturation">0.00</span></div>
+                  <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="saturation" /></div>
+                </label>
+                <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
+                  <div class="slider-meta"><span>Sharpness</span><span class="num" id="val-sharpness">0.00</span></div>
+                  <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="sharpness" /></div>
+                </label>
+              </div>
+              <div class="rail-foot">
+                <span class="muted-copy" id="studioProviderLabel">Provider: nano-banana / local</span>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3. RESEARCH -->
+        <section class="panel" id="tab-research">
+          <div class="editorial-col">
+            <form class="inline-form" id="researchForm">
+              <input type="text" id="researchQueryInput" placeholder="Search topic or paste https:// URL for clean Markdown..." />
+              <button type="submit" class="btn-primary" id="researchPullBtn">Pull</button>
+            </form>
+            <div class="research-list" id="researchList">
+              <div class="empty-card">
+                <p class="empty-note">Pulled Firecrawl pages appear here as clean Markdown without cookie banners.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. WORKFLOWS & MEMORY -->
+        <section class="panel" id="tab-workflows">
+          <div class="ledger-grid">
+            <div class="ledger-col">
+              <div class="section-header">
+                <h2 class="col-heading">Workflow Blueprints</h2>
+                <p class="muted-copy">Portable Markdown skills distilled from successful runs or saved manually.</p>
+              </div>
+              <form class="settings-card" id="workflowCreateForm" style="margin-bottom:14px;">
+                <div class="field-grid">
+                  <label class="field">
+                    <span>Workflow Name</span>
+                    <input type="text" id="wfNameInput" placeholder="e.g. Morning Workspace" required />
+                  </label>
+                  <label class="field">
+                    <span>Description (Optional)</span>
+                    <input type="text" id="wfDescInput" placeholder="What this workflow automates" />
+                  </label>
+                </div>
+                <label class="field spaced-top">
+                  <span>Steps (optional, one per line — leave blank to save your last run)</span>
+                  <textarea id="wfStepsInput" rows="2" placeholder="Click Chrome&#10;Open 3 new tabs"></textarea>
+                </label>
+                <div class="form-actions">
+                  <button type="submit" class="btn-primary" id="wfSaveBtn">Save Workflow</button>
+                </div>
+              </form>
+              <div id="workflowsList"></div>
+            </div>
+            <div class="ledger-col border-left">
+              <div class="section-header">
+                <h2 class="col-heading">Memory &amp; Reminders</h2>
+                <p class="muted-copy">Persistent context stored locally in SQLite.</p>
+              </div>
+              <div id="memoriesList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. PROVIDERS & PRIVACY -->
+        <section class="panel" id="tab-providers">
+          <div class="settings-col">
+            <!-- Setup Readiness Strip -->
+            <div class="settings-card readiness-card" id="setupReadinessCard">
+              <div class="readiness-header">
+                <div>
+                  <div class="readiness-eyebrow">Everyday Setup</div>
+                  <h2 class="col-heading">Configuration Readiness</h2>
+                  <p class="muted-copy" id="setupOverallText">Configure a custom endpoint, Gemini Decision gate, and Gemini Live voice.</p>
+                </div>
+                <span class="readiness-overall-badge" id="setupOverallBadge">Setup Required</span>
+              </div>
+              <div class="readiness-chips">
+                <button type="button" class="readiness-chip" id="chipCustomEndpoint" data-scroll-target="#sectionCustomEndpoint">
+                  <span class="readiness-chip-top">
+                    <span class="readiness-chip-dot" id="chipCustomEndpointDot"></span>
+                    <span class="readiness-chip-title">1. Custom Endpoint</span>
+                  </span>
+                  <span class="readiness-chip-status" id="chipCustomEndpointStatus">Not Configured</span>
+                </button>
+                <button type="button" class="readiness-chip" id="chipGeminiDecision" data-scroll-target="#sectionGeminiDecision">
+                  <span class="readiness-chip-top">
+                    <span class="readiness-chip-dot" id="chipGeminiDecisionDot"></span>
+                    <span class="readiness-chip-title">2. Gemini Decision</span>
+                  </span>
+                  <span class="readiness-chip-status" id="chipGeminiDecisionStatus">Key Needed</span>
+                </button>
+                <button type="button" class="readiness-chip" id="chipGeminiLive" data-scroll-target="#sectionGeminiLive">
+                  <span class="readiness-chip-top">
+                    <span class="readiness-chip-dot" id="chipGeminiLiveDot"></span>
+                    <span class="readiness-chip-title">3. Gemini Live</span>
+                  </span>
+                  <span class="readiness-chip-status" id="chipGeminiLiveStatus">Standby</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Main Section 1: Custom Endpoint -->
+            <div class="settings-card main-setup-card" id="sectionCustomEndpoint" tabindex="-1">
+              <div class="card-head card-head-split">
+                <div>
+                  <div class="section-step-row">
+                    <span class="section-step-badge">01</span>
+                    <h2 class="col-heading">Custom Endpoint</h2>
+                  </div>
+                  <p class="muted-copy">Select your active endpoint or connect Groq, DeepSeek, Together, Fireworks, Mistral, LM Studio, or any OpenAI/Anthropic-compatible server.</p>
+                </div>
+                <span class="section-status-pill" id="badgeCustomEndpoint">Not Configured</span>
+              </div>
+
+              <form class="sub-form-block" id="activeProviderForm">
+                <div class="field-row-inline">
+                  <div class="field field-grow">
+                    <span>Active Model / Endpoint</span>
+                    <div id="cfgProviderMount"></div>
+                  </div>
+                  <div class="field-inline-action">
+                    <button type="submit" class="btn-primary" id="saveActiveProviderBtn">Save Active Endpoint</button>
+                  </div>
+                </div>
+              </form>
+
+              <form class="sub-form-block spaced-top-lg" id="customProviderForm">
+                <div class="sub-form-head">
+                  <div>
+                    <h3 class="sub-heading" id="cpFormHeading">Add Custom Endpoint</h3>
+                    <p class="muted-copy">Add a cloud API or local OpenAI/Anthropic-compatible server.</p>
+                  </div>
+                  <span class="editing-badge hidden" id="cpFormModeBadge">Editing</span>
+                </div>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <span>Quick Preset</span>
+                    <div id="cpPresetMount"></div>
+                  </div>
+                  <div class="field">
+                    <span>API Format</span>
+                    <div id="cpFormatMount"></div>
+                  </div>
+                  <label class="field">
+                    <span>Provider Name</span>
+                    <input type="text" id="cpNameInput" placeholder="e.g. Groq or LM Studio" required />
+                  </label>
+                  <label class="field">
+                    <span>Base URL</span>
+                    <input type="text" id="cpBaseUrlInput" placeholder="https://api.groq.com/openai/v1" required />
+                  </label>
+                </div>
+
+                <label class="field spaced-top">
+                  <span>API Key(s) (Optional for Local Servers)</span>
+                  <div class="secret-shell">
+                    <input type="password" id="cpKeysInput" placeholder="Paste one or comma-separated keys..." />
+                    <button type="button" class="secret-toggle">Show</button>
+                  </div>
+                </label>
+
+                <!-- Multi-Model Selector & Display Names Editor -->
+                <div class="cp-models-editor spaced-top" id="cpModelsEditor">
+                  <div class="cp-models-head">
+                    <div class="cp-models-head-left">
+                      <span class="cp-models-title">Models</span>
+                      <span class="cp-models-count" id="cpModelsCount">(0 selected — pick one or more)</span>
+                    </div>
+                    <div class="cp-models-actions">
+                      <button type="button" class="btn-link-subtle hidden" id="cpToggleManualBtn">Type manually</button>
+                      <button type="button" class="btn-subtle btn-fetch-models" id="cpFetchModelsBtn" data-tip="Fetch available models from this endpoint">
+                        <span class="cp-fetch-icon" id="cpFetchModelsIcon" aria-hidden="true">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                        </span>
+                        <span id="cpFetchModelsLabel">Fetch Models</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="cp-fetch-notice hidden" id="cpFetchNotice" role="status"></div>
+
+                  <div class="cp-fetched-panel hidden" id="cpFetchedPanel">
+                    <div class="cp-search-shell">
+                      <svg class="cp-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                      <input type="text" id="cpModelSearchInput" placeholder="Filter fetched models..." aria-label="Filter available models" />
+                    </div>
+                    <div class="cp-fetched-meta">
+                      <span id="cpFetchedMetaText">0 available · check to select multiple</span>
+                      <button type="button" class="btn-link-subtle" id="cpSelectAllShownBtn">Select all shown</button>
+                    </div>
+                    <div class="cp-fetched-list" id="cpFetchedList"></div>
+                  </div>
+
+                  <div class="cp-manual-row" id="cpManualRow">
+                    <input type="text" id="cpManualModelInput" class="cp-mono-input" placeholder="Type a model ID, e.g. llama-3.3-70b-versatile" aria-label="Add model ID" />
+                    <button type="button" class="btn-subtle" id="cpAddModelBtn">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                      <span>Add model</span>
+                    </button>
+                  </div>
+
+                  <div class="cp-selected-list" id="cpSelectedModelsList"></div>
+                </div>
+
+                <div class="check-row spaced-top">
+                  <label class="check-label"><input type="checkbox" id="cpRequiresKey" checked /><span>Requires API key</span></label>
+                  <label class="check-label"><input type="checkbox" id="cpSetActive" checked /><span>Set as active provider</span></label>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn-primary" id="cpSubmitBtn">Add Custom Provider</button>
+                  <button type="button" class="btn-subtle hidden" id="cpCancelEditBtn">Cancel Edit</button>
+                </div>
+
+                <div class="key-pool-list" id="customProviderList"></div>
+              </form>
+            </div>
+
+            <!-- Main Section 2: Gemini Decision -->
+            <div class="settings-card main-setup-card" id="sectionGeminiDecision" tabindex="-1">
+              <form id="geminiDecisionForm">
+                <div class="card-head card-head-split">
+                  <div>
+                    <div class="section-step-row">
+                      <span class="section-step-badge">02</span>
+                      <h2 class="col-heading">Gemini Decision</h2>
+                    </div>
+                    <p class="muted-copy">Pre-click verification gate evaluating target clarity, destructive spend risk, and prompt injection.</p>
+                  </div>
+                  <span class="section-status-pill" id="badgeGeminiDecision">Key Needed</span>
+                </div>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <span>Decision Backend</span>
+                    <div id="cfgDecisionMount"></div>
+                  </div>
+                  <div class="field">
+                    <span>Safety Mode</span>
+                    <div id="gdModeSelectMount"></div>
+                  </div>
+                </div>
+
+                <label class="field spaced-top">
+                  <div class="field-label-row">
+                    <span>Gemini API Key</span>
+                    <span class="field-status-tag" id="gdGeminiKeyStatus">Not Set</span>
+                  </div>
+                  <div class="secret-shell">
+                    <input type="password" id="gdGeminiKeyInput" placeholder="Paste AIza... key (leave blank to keep current)" />
+                    <button type="button" class="secret-toggle">Show</button>
+                  </div>
+                </label>
+
+                <div class="field-grid spaced-top">
+                  <label class="field">
+                    <span>Risk Threshold (0.00 – 1.00)</span>
+                    <input type="number" id="gdRiskThreshold" min="0" max="1" step="0.05" value="0.45" />
+                  </label>
+                  <label class="field">
+                    <span>Injection Threshold (0.00 – 1.00)</span>
+                    <input type="number" id="gdInjectionThreshold" min="0" max="1" step="0.05" value="0.50" />
+                  </label>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn-primary" id="saveGeminiDecisionBtn">Save Gemini Decision</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Main Section 3: Gemini Live -->
+            <div class="settings-card main-setup-card" id="sectionGeminiLive" tabindex="-1">
+              <form id="geminiLiveForm">
+                <div class="card-head card-head-split">
+                  <div>
+                    <div class="section-step-row">
+                      <span class="section-step-badge">03</span>
+                      <h2 class="col-heading">Gemini Live</h2>
+                    </div>
+                    <p class="muted-copy">Real-time voice interaction over Gemini Live API (<span class="num" id="glDescModelText">gemini-4-live</span>) with instant barge-in.</p>
+                  </div>
+                  <span class="section-status-pill" id="badgeGeminiLive">Standby</span>
+                </div>
+
+                <div class="field-grid">
+                  <div class="field">
+                    <span>Voice Provider</span>
+                    <div id="cfgVoiceMount"></div>
+                  </div>
+                  <div class="field">
+                    <span>Gemini Live Model</span>
+                    <div id="cfgGeminiLiveModelMount"></div>
+                  </div>
+                </div>
+
+                <div class="field-grid spaced-top">
+                  <div class="field">
+                    <span>Gemini Live Voice</span>
+                    <div id="cfgGeminiVoiceMount"></div>
+                  </div>
+                  <label class="field">
+                    <div class="field-label-row">
+                      <span>Gemini API Key</span>
+                      <span class="field-status-tag" id="glGeminiKeyStatus">Not Set</span>
+                    </div>
+                    <div class="secret-shell">
+                      <input type="password" id="glGeminiKeyInput" placeholder="Shared Gemini API key (leave blank to keep current)" />
+                      <button type="button" class="secret-toggle">Show</button>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="live-meta-strip spaced-top" id="glSessionMeta">
+                  <span>Model: <strong class="num" id="glActiveModelText">gemini-4-live</strong></span>
+                  <span>Latency: <strong class="num">~210ms</strong></span>
+                  <span>Status: <strong class="num" id="glSessionReadyText">Key Needed</strong></span>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn-primary" id="saveGeminiLiveBtn">Save Gemini Live</button>
+                  <button type="button" class="btn-subtle" id="activateGeminiLiveBtn">Activate Gemini Live</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="settings-divider-label">Advanced &amp; Secondary Configuration</div>
+
+            <form class="settings-card" id="keyPoolForm">
+              <div class="card-head">
+                <h2 class="col-heading">Multi-Key Pools</h2>
+                <p class="muted-copy">Add multiple API keys per provider for automatic rotation and 429 rate-limit failover.</p>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <span>Key Rotation Strategy</span>
+                  <div id="cfgRotationMount"></div>
+                </div>
+                <div class="field">
+                  <span>Provider</span>
+                  <div id="keyProviderMount"></div>
+                </div>
+              </div>
+              <div class="field-grid spaced-top">
+                <label class="field">
+                  <span>Label (Optional)</span>
+                  <input type="text" id="keyLabelInput" placeholder="e.g. Studio Project A" />
+                </label>
+                <label class="field">
+                  <span>API Key(s)</span>
+                  <div class="secret-shell">
+                    <input type="password" id="keyValuesInput" placeholder="Paste one key or comma-separated keys..." />
+                    <button type="button" class="secret-toggle">Show</button>
+                  </div>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary">Add to Pool</button>
+              </div>
+              <div class="key-pool-list" id="keyPoolList"></div>
+            </form>
+
+            <form class="settings-card" id="voiceCloneForm">
+              <div class="card-head">
+                <h2 class="col-heading">Cloned Voice ID (Fish Audio)</h2>
+                <p class="muted-copy">Register a custom Fish Audio voice model for real-time duplex playback.</p>
+              </div>
+              <div class="field-grid">
+                <label class="field"><span>Profile Name</span><input type="text" id="cloneName" placeholder="My Cloned Voice" /></label>
+                <label class="field"><span>Fish Voice / Model ID</span><input type="text" id="cloneId" placeholder="7f92f8afb8ec43bf81429cc1c9199cb1" /></label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-subtle">Register &amp; Activate</button>
+              </div>
+            </form>
+
+            <form class="settings-card" id="privacyForm">
+              <div class="card-head">
+                <h2 class="col-heading">Privacy Excluded Windows</h2>
+                <p class="muted-copy">Window title patterns never captured during screen observation (one per line).</p>
+              </div>
+              <label class="field">
+                <textarea id="privacyWindows" rows="5"></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn-subtle">Update Privacy Shield</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 6. VOICE LAB -->
+        <section class="panel" id="tab-voicelab">
+          <div class="editorial-col">
+            <div class="lab-header">
+              <div>
+                <h2 class="col-heading">Autonomous Voice Self-Test</h2>
+                <p class="muted-copy">Validates mid-sentence corrections, memory recall, Studio warmth, workflow replay, and Decision 2 safety blocks.</p>
+              </div>
+              <button type="button" class="btn-primary" id="runVoiceLabBtn">Run Suite</button>
+            </div>
+            <div id="voiceLabOutput">
+              <div class="empty-card">
+                <p class="empty-note">Ready to run 4 multi-turn scenarios (9 assertions).</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
-
-    <div class="bar-progress" id="barProgress" aria-hidden="true"></div>
-  </header>
-
-  <!-- Primary Navigation with Sliding Hairline Indicator -->
-  <nav class="console-nav" role="tablist" id="consoleNav">
-    <button class="nav-tab active" data-tab="control" role="tab" aria-selected="true" data-tip="Command stream" data-kbd="Alt+1">Control</button>
-    <button class="nav-tab" data-tab="studio" role="tab" aria-selected="false" data-tip="Image darkroom & adjustments" data-kbd="Alt+2">Studio</button>
-    <button class="nav-tab" data-tab="research" role="tab" aria-selected="false" data-tip="Firecrawl clean Markdown" data-kbd="Alt+3">Research</button>
-    <button class="nav-tab" data-tab="workflows" role="tab" aria-selected="false" data-tip="Saved skills & reminders" data-kbd="Alt+4">Workflows</button>
-    <button class="nav-tab" data-tab="providers" role="tab" aria-selected="false" data-tip="Models, voice & privacy" data-kbd="Alt+5">Providers</button>
-    <button class="nav-tab" data-tab="voicelab" role="tab" aria-selected="false" data-tip="Autonomous voice test runner" data-kbd="Alt+6">Voice Lab</button>
-    <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
-
-    <div class="nav-spacer"></div>
-    <button type="button" class="btn-quiet" id="inspectorToggleBtn" data-tip="Toggle Decision 2 Telemetry Drawer">
-      Inspector
-    </button>
-  </nav>
-
-  <!-- Workspace Surfaces -->
-  <main class="workspace">
-    <!-- 1. CONTROL -->
-    <section class="panel active" id="tab-control">
-      <div class="control-layout">
-        <div class="control-main">
-          <div class="stream" id="chatStream"></div>
-
-          <div class="confirm-banner hidden" id="confirmBanner" role="alert">
-            <div class="confirm-copy">
-              <div class="confirm-title">Confirmation required</div>
-              <div id="confirmMessage" class="muted-copy"></div>
-            </div>
-            <div class="row-actions">
-              <button type="button" class="btn-primary" id="confirmApproveBtn">Approve</button>
-              <button type="button" class="btn-quiet" id="confirmDenyBtn">Cancel</button>
-            </div>
-          </div>
-        </div>
-
-        <aside class="inspector-drawer" id="inspectorDrawer" aria-label="Decision 2 Pre-Click Telemetry">
-          <div class="drawer-head">
-            <span class="drawer-title">Decision 2 Gate</span>
-            <button type="button" class="btn-quiet" id="inspectorCloseBtn">Close</button>
-          </div>
-          <div class="drawer-body" id="telemetryView">
-            <p class="empty-note">Pre-click 5-question scores appear here when a desktop click is evaluated.</p>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- 2. STUDIO -->
-    <section class="panel" id="tab-studio">
-      <div class="studio-layout">
-        <div class="studio-canvas-col">
-          <form class="inline-form" id="studioGenForm">
-            <input type="text" id="studioPromptInput" placeholder="Describe an infographic, diagram, or visual..." />
-            <button type="submit" class="btn-primary" id="studioGenBtn">Generate</button>
-          </form>
-
-          <div class="studio-stage" id="studioStage">
-            <p class="empty-note">Generate a visual to open the darkroom.</p>
-          </div>
-        </div>
-
-        <aside class="studio-rail">
-          <div class="rail-head">
-            <span class="drawer-title">Adjustments</span>
-            <button type="button" class="btn-quiet" id="studioResetBtn" data-tip="Reset all controls to 0.00">Reset</button>
-          </div>
-          <div class="sliders-list" id="studioSliders">
-            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
-              <div class="slider-meta"><span>Warmth</span><span class="num" id="val-warmth">0.00</span></div>
-              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="warmth" /></div>
-            </label>
-            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
-              <div class="slider-meta"><span>Exposure</span><span class="num" id="val-exposure">0.00</span></div>
-              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="exposure" /></div>
-            </label>
-            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
-              <div class="slider-meta"><span>Contrast</span><span class="num" id="val-contrast">0.00</span></div>
-              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="contrast" /></div>
-            </label>
-            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
-              <div class="slider-meta"><span>Saturation</span><span class="num" id="val-saturation">0.00</span></div>
-              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="saturation" /></div>
-            </label>
-            <label class="slider-row" data-tip="Double-click slider to reset to 0.00">
-              <div class="slider-meta"><span>Sharpness</span><span class="num" id="val-sharpness">0.00</span></div>
-              <div class="range-shell"><input type="range" min="-1" max="1" step="0.05" value="0" data-adj="sharpness" /></div>
-            </label>
-          </div>
-          <div class="rail-foot">
-            <span class="muted-copy" id="studioProviderLabel">Provider: nano-banana / local</span>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- 3. RESEARCH -->
-    <section class="panel" id="tab-research">
-      <div class="editorial-col">
-        <form class="inline-form" id="researchForm">
-          <input type="text" id="researchQueryInput" placeholder="Search topic or paste https:// URL for clean Markdown..." />
-          <button type="submit" class="btn-primary" id="researchPullBtn">Pull</button>
-        </form>
-        <div class="research-list" id="researchList">
-          <p class="empty-note">Pulled Firecrawl pages appear here without cookie banners.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. WORKFLOWS & MEMORY -->
-    <section class="panel" id="tab-workflows">
-      <div class="ledger-grid">
-        <div class="ledger-col">
-          <h2 class="col-heading">Workflow Blueprints</h2>
-          <div id="workflowsList"></div>
-        </div>
-        <div class="ledger-col border-left">
-          <h2 class="col-heading">Memory &amp; Reminders</h2>
-          <div id="memoriesList"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. PROVIDERS & PRIVACY -->
-    <section class="panel" id="tab-providers">
-      <div class="settings-col">
-        <form class="settings-group" id="configForm">
-          <h2 class="col-heading">Intelligence &amp; Voice Routing</h2>
-          <div class="field-grid">
-            <div class="field">
-              <span>Primary Model / BYO CLI</span>
-              <div id="cfgProviderMount"></div>
-            </div>
-            <div class="field">
-              <span>Decision Layer</span>
-              <div id="cfgDecisionMount"></div>
-            </div>
-            <div class="field">
-              <span>Full-Duplex Voice</span>
-              <div id="cfgVoiceMount"></div>
-            </div>
-            <label class="field">
-              <span>Ollama Endpoint</span>
-              <input type="text" id="keyOllama" placeholder="http://127.0.0.1:11434" />
-            </label>
-          </div>
-
-          <div class="field-grid spaced-top">
-            <div class="field">
-              <span>Key Rotation Strategy</span>
-              <div id="cfgRotationMount"></div>
-            </div>
-          </div>
-
-          <div class="form-actions">
-            <button type="submit" class="btn-primary">Save Routing</button>
-          </div>
-        </form>
-
-        <form class="settings-group border-top" id="customProviderForm">
-          <h2 class="col-heading">Custom Providers (OpenAI / Anthropic-Compatible)</h2>
-          <p class="muted-copy">Connect Groq, DeepSeek, Together, Fireworks, Mistral, LM Studio, vLLM, or any custom endpoint without an OpenAI or Anthropic subscription.</p>
-          <div class="field-grid">
-            <div class="field">
-              <span>Quick Preset</span>
-              <div id="cpPresetMount"></div>
-            </div>
-            <div class="field">
-              <span>API Format</span>
-              <div id="cpFormatMount"></div>
-            </div>
-            <label class="field">
-              <span>Provider Name</span>
-              <input type="text" id="cpNameInput" placeholder="e.g. Groq or LM Studio" required />
-            </label>
-            <label class="field">
-              <span>Default Model</span>
-              <input type="text" id="cpModelInput" placeholder="e.g. llama-3.3-70b-versatile" required />
-            </label>
-          </div>
-          <label class="field spaced-top">
-            <span>Base URL</span>
-            <input type="text" id="cpBaseUrlInput" placeholder="https://api.groq.com/openai/v1" required />
-          </label>
-          <label class="field spaced-top">
-            <span>API Key(s) (Optional for Local Servers)</span>
-            <div class="secret-shell">
-              <input type="password" id="cpKeysInput" placeholder="Paste one or comma-separated keys..." />
-              <button type="button" class="secret-toggle">Show</button>
-            </div>
-          </label>
-          <div class="check-row spaced-top">
-            <label class="check-label"><input type="checkbox" id="cpRequiresKey" checked /><span>Requires API key</span></label>
-            <label class="check-label"><input type="checkbox" id="cpSetActive" checked /><span>Set as active provider</span></label>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn-primary">Add Custom Provider</button>
-          </div>
-          <div class="key-pool-list" id="customProviderList"></div>
-        </form>
-
-        <form class="settings-group border-top" id="keyPoolForm">
-          <h2 class="col-heading">Multi-Key Pools</h2>
-          <p class="muted-copy">Add multiple API keys per provider (paste one per line or comma-separated) for automatic rotation and 429 rate-limit failover.</p>
-          <div class="field-grid">
-            <div class="field">
-              <span>Provider</span>
-              <div id="keyProviderMount"></div>
-            </div>
-            <label class="field">
-              <span>Label (Optional)</span>
-              <input type="text" id="keyLabelInput" placeholder="e.g. Studio Project A" />
-            </label>
-          </div>
-          <label class="field spaced-top">
-            <span>API Key(s)</span>
-            <div class="secret-shell">
-              <input type="password" id="keyValuesInput" placeholder="Paste one key or comma-separated keys..." />
-              <button type="button" class="secret-toggle">Show</button>
-            </div>
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn-primary">Add to Pool</button>
-          </div>
-          <div class="key-pool-list" id="keyPoolList"></div>
-        </form>
-
-        <form class="settings-group border-top" id="voiceCloneForm">
-          <h2 class="col-heading">Cloned Voice ID (Fish Audio)</h2>
-          <div class="field-grid">
-            <label class="field"><span>Profile Name</span><input type="text" id="cloneName" placeholder="My Cloned Voice" /></label>
-            <label class="field"><span>Fish Voice / Model ID</span><input type="text" id="cloneId" placeholder="7f92f8afb8ec43bf81429cc1c9199cb1" /></label>
-          </div>
-          <div class="form-actions">
-            <button type="submit" class="btn-quiet">Register &amp; Activate</button>
-          </div>
-        </form>
-
-        <form class="settings-group border-top" id="privacyForm">
-          <h2 class="col-heading">Privacy Excluded Windows</h2>
-          <label class="field">
-            <span>Window title patterns never captured (one per line)</span>
-            <textarea id="privacyWindows" rows="5"></textarea>
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn-quiet">Update Privacy Shield</button>
-          </div>
-        </form>
-      </div>
-    </section>
-
-    <!-- 6. VOICE LAB -->
-    <section class="panel" id="tab-voicelab">
-      <div class="editorial-col">
-        <div class="lab-header">
-          <div>
-            <h2 class="col-heading">Autonomous Voice Self-Test</h2>
-            <p class="muted-copy">Validates mid-sentence corrections, memory recall, Studio warmth, workflow replay, and Decision 2 safety blocks.</p>
-          </div>
-          <button type="button" class="btn-primary" id="runVoiceLabBtn">Run Suite</button>
-        </div>
-        <div id="voiceLabOutput">
-          <p class="empty-note">Ready to run 4 multi-turn scenarios (9 assertions).</p>
-        </div>
-      </div>
-    </section>
-  </main>
+  </div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 
-  <script src="/static/components.js"></script>
-  <script src="/static/app.js"></script>
+  <script defer src="/static/components.js"></script>
+  <script defer src="/static/gemini-live-client.js"></script>
+  <script defer src="/static/app.js"></script>
 </body>
 </html>

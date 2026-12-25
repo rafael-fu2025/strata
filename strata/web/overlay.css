@@ -1,0 +1,1242 @@
+/* Strata Standalone Desktop Overlay — Folio Liquid-Glass Pill Dynamic Island & Live Visual Cursor
+ * Runs inside a transparent, frameless, always-on-top native desktop window (/overlay).
+ */
+
+:root {
+  --paper-50: #FAF9F7;
+  --paper-100: #F4F2EE;
+  --paper-200: #E8E5DF;
+  --paper-300: #D6D1C7;
+
+  --ink-950: #111110;
+  --ink-900: #191918;
+  --ink-800: #232321;
+  --ink-700: #31312E;
+  --ink-600: #4F4E49;
+  --ink-500: #6F6D66;
+  --ink-400: #9A978E;
+
+  --accent: #2F5D50;
+  --accent-hover: #244A3F;
+  --accent-soft: #EEF4F1;
+
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Folio Liquid-Glass SVG Water Droplet Stops (Light: Crisp Translucent Aqua-Pine Glass) */
+  --liquid-stop-0: #FFFFFF;
+  --liquid-stop-1: #D9F2E9;
+  --liquid-stop-2: #9FD6C3;
+  --liquid-stroke: rgba(31, 88, 71, 0.76);
+  --liquid-rim: rgba(255, 255, 255, 0.88);
+  --liquid-sheen-opacity: 0.94;
+  --liquid-shimmer-opacity: 0.52;
+  --liquid-shadow: drop-shadow(0 5px 14px rgba(31, 88, 71, 0.36)) drop-shadow(0 1px 2px rgba(17, 17, 16, 0.16));
+  --liquid-shadow-morph: drop-shadow(0 7px 20px rgba(31, 88, 71, 0.48)) drop-shadow(0 0 8px rgba(52, 211, 153, 0.28));
+
+  /* Recessed Frosted Trough & Panel Surfaces (Light) */
+  --di-track-bg: rgba(230, 226, 217, 0.88);
+  --di-track-border: rgba(17, 17, 16, 0.15);
+  --di-track-shadow:
+    0 12px 32px -6px rgba(17, 17, 16, 0.20),
+    0 2px 8px rgba(17, 17, 16, 0.10),
+    inset 0 1px 3px rgba(17, 17, 16, 0.11),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+
+  --di-text-active: #111110;
+  --di-text-idle: #4F4E49;
+  --di-text-muted: #6F6D66;
+
+  --di-panel-bg: rgba(250, 249, 247, 0.94);
+  --di-panel-border: rgba(47, 93, 80, 0.28);
+  --di-panel-shadow: 0 24px 52px -10px rgba(17, 17, 16, 0.26), 0 4px 14px rgba(47, 93, 80, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --di-card-bg: rgba(255, 255, 255, 0.78);
+  --di-card-border: rgba(214, 209, 199, 0.82);
+  --di-card-active-border: rgba(47, 93, 80, 0.50);
+  --di-divider: rgba(17, 17, 16, 0.10);
+
+  /* Custom Folio Tooltip (Light: Editorial Warm Ink) */
+  --di-tip-bg: rgba(21, 21, 20, 0.96);
+  --di-tip-border: rgba(255, 255, 255, 0.14);
+  --di-tip-text: #FAF9F7;
+  --di-tip-kbd-bg: rgba(255, 255, 255, 0.13);
+  --di-tip-kbd-border: rgba(255, 255, 255, 0.20);
+  --di-tip-kbd-text: #D6D1C7;
+  --di-tip-shadow: 0 12px 28px -4px rgba(17, 17, 16, 0.34), 0 2px 6px rgba(17, 17, 16, 0.18);
+}
+
+html.dark {
+  --accent: #34D399;
+  --accent-hover: #6EE7B7;
+
+  /* Folio Liquid-Glass SVG Water Droplet Stops (Dark: Luminous Emerald-Pine Water) */
+  --liquid-stop-0: #336D5B;
+  --liquid-stop-1: #1E493C;
+  --liquid-stop-2: #112C24;
+  --liquid-stroke: rgba(52, 211, 153, 0.85);
+  --liquid-rim: rgba(167, 243, 208, 0.52);
+  --liquid-sheen-opacity: 0.46;
+  --liquid-shimmer-opacity: 0.36;
+  --liquid-shadow: drop-shadow(0 5px 16px rgba(16, 185, 129, 0.38)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.78));
+  --liquid-shadow-morph: drop-shadow(0 8px 22px rgba(52, 211, 153, 0.52)) drop-shadow(0 2px 8px rgba(0, 0, 0, 0.82));
+
+  /* Recessed Frosted Trough & Panel Surfaces (Dark) */
+  --di-track-bg: rgba(13, 14, 14, 0.88);
+  --di-track-border: rgba(255, 255, 255, 0.14);
+  --di-track-shadow:
+    0 16px 40px -6px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 1px 4px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+
+  --di-text-active: #FAF9F7;
+  --di-text-idle: #D6D1C7;
+  --di-text-muted: #9A978E;
+
+  --di-panel-bg: rgba(20, 21, 20, 0.94);
+  --di-panel-border: rgba(52, 211, 153, 0.30);
+  --di-panel-shadow: 0 28px 60px -10px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --di-card-bg: rgba(35, 35, 33, 0.72);
+  --di-card-border: rgba(255, 255, 255, 0.10);
+  --di-card-active-border: rgba(52, 211, 153, 0.48);
+  --di-divider: rgba(255, 255, 255, 0.10);
+
+  /* Custom Folio Tooltip (Dark: Editorial Warm Paper) */
+  --di-tip-bg: rgba(250, 249, 247, 0.97);
+  --di-tip-border: rgba(17, 17, 16, 0.12);
+  --di-tip-text: #111110;
+  --di-tip-kbd-bg: rgba(17, 17, 16, 0.08);
+  --di-tip-kbd-border: rgba(17, 17, 16, 0.15);
+  --di-tip-kbd-text: #4F4E49;
+  --di-tip-shadow: 0 14px 32px -4px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body.overlay-body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  background: transparent !important;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* --- Top-Center Mount --- */
+.overlay-island-mount {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+#strataDynamicIsland {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* --- Lucide Inline SVG Icon Primitives --- */
+.di-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.di-icon-sm {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.di-icon-xs {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.di-seg-icon {
+  opacity: 0.84;
+  transition: opacity 200ms ease, color 200ms ease, transform 200ms ease;
+}
+
+.di-seg-btn.active .di-seg-icon,
+.di-seg-btn.liquid-hover .di-seg-icon,
+.di-seg-btn:hover .di-seg-icon {
+  opacity: 1;
+}
+
+.di-seg-config.active .di-seg-icon,
+.di-seg-config.liquid-hover .di-seg-icon {
+  color: var(--accent);
+}
+
+.di-seg-setup .di-seg-icon.ready {
+  color: #2F7D5B;
+}
+
+html.dark .di-seg-setup .di-seg-icon.ready {
+  color: #34D399;
+}
+
+.di-seg-setup .di-seg-icon.partial {
+  color: #D97706;
+}
+
+html.dark .di-seg-setup .di-seg-icon.partial {
+  color: #FBBF24;
+}
+
+.di-seg-setup .di-seg-icon.needed {
+  color: #DC2626;
+}
+
+html.dark .di-seg-setup .di-seg-icon.needed {
+  color: #F87171;
+}
+
+.di-seg-live[data-live="ready"] .di-seg-icon,
+.di-seg-live[data-live="listening"] .di-seg-icon {
+  color: var(--accent);
+}
+
+.di-seg-live[data-live="key_needed"] .di-seg-icon {
+  color: #EF4444;
+}
+
+/* --- Folio Liquid Pill Track --- */
+.di-liquid-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 9999px;
+  background: var(--di-track-bg);
+  border: 1px solid var(--di-track-border);
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow: var(--di-track-shadow);
+  overflow: visible;
+  pointer-events: auto;
+  transition:
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease;
+}
+
+.di-liquid-track:hover,
+.di-liquid-track.morphing {
+  border-color: var(--liquid-stroke);
+}
+
+/* Backdrop blur capsule that tracks frame.backdropRect */
+.di-backdrop-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 9999px;
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  pointer-events: none;
+  will-change: transform, width, height, opacity;
+}
+
+/* Unified Liquid-Glass SVG (3 pre-allocated path slots: body + sheen + shimmer + inner rim) */
+.di-liquid-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+  filter: var(--liquid-shadow);
+  transition: filter 220ms ease;
+}
+
+.di-liquid-track.morphing .di-liquid-svg {
+  filter: var(--liquid-shadow-morph);
+}
+
+.di-liquid-stop-0 { stop-color: var(--liquid-stop-0); stop-opacity: 0.98; }
+.di-liquid-stop-1 { stop-color: var(--liquid-stop-1); stop-opacity: 0.92; }
+.di-liquid-stop-2 { stop-color: var(--liquid-stop-2); stop-opacity: 0.96; }
+
+.di-liquid-sheen-0 { stop-color: #FFFFFF; stop-opacity: var(--liquid-sheen-opacity); }
+.di-liquid-sheen-1 { stop-color: #FFFFFF; stop-opacity: 0; }
+
+.di-liquid-shimmer-0 { stop-color: #FFFFFF; stop-opacity: 0; }
+.di-liquid-shimmer-1 { stop-color: #FFFFFF; stop-opacity: var(--liquid-shimmer-opacity); }
+.di-liquid-shimmer-2 { stop-color: #FFFFFF; stop-opacity: 0; }
+
+.di-liquid-main-path {
+  stroke: var(--liquid-stroke);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.di-liquid-rim-path {
+  fill: none;
+  stroke: var(--liquid-rim);
+  stroke-width: 0.9;
+  opacity: 0.78;
+}
+
+/* Individual Segment Buttons (Folio step-bar pills) */
+.di-seg-btn {
+  position: relative;
+  z-index: 10;
+  height: 34px;
+  padding: 0 22px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--di-text-idle);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 200ms ease;
+}
+
+.di-seg-btn:hover,
+.di-seg-btn.liquid-hover {
+  color: var(--di-text-active);
+}
+
+.di-seg-btn.active {
+  color: var(--di-text-active);
+  font-weight: 600;
+}
+
+.di-seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.di-seg-text {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.di-seg-setup .di-seg-text {
+  max-width: 140px;
+}
+
+.di-seg-live .di-seg-text {
+  max-width: 168px;
+}
+
+/* Safe / YOLO Badge */
+.di-mode-badge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.di-mode-badge.safe {
+  background: rgba(47, 93, 80, 0.16);
+  color: #204439;
+}
+
+html.dark .di-mode-badge.safe {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6EE7B7;
+}
+
+.di-mode-badge.yolo {
+  background: rgba(217, 119, 6, 0.20);
+  color: #92400E;
+}
+
+html.dark .di-mode-badge.yolo {
+  background: rgba(234, 179, 8, 0.24);
+  color: #FDE047;
+}
+
+/* Setup Readiness Dot (used in expanded checklist) */
+.di-setup-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #9A978E;
+}
+
+.di-setup-dot.ready {
+  background: #2F7D5B;
+  box-shadow: 0 0 0 2.5px rgba(47, 125, 91, 0.22);
+}
+
+html.dark .di-setup-dot.ready {
+  background: #34D399;
+  box-shadow: 0 0 0 2.5px rgba(52, 211, 153, 0.24);
+}
+
+.di-setup-dot.partial {
+  background: #D97706;
+  box-shadow: 0 0 0 2.5px rgba(217, 119, 6, 0.22);
+}
+
+html.dark .di-setup-dot.partial {
+  background: #EAB308;
+  box-shadow: 0 0 0 2.5px rgba(234, 179, 8, 0.22);
+}
+
+.di-setup-dot.needed {
+  background: #DC2626;
+  box-shadow: 0 0 0 2.5px rgba(220, 38, 38, 0.20);
+}
+
+html.dark .di-setup-dot.needed {
+  background: #F87171;
+  box-shadow: 0 0 0 2.5px rgba(248, 113, 113, 0.22);
+}
+
+/* Gemini Live Equalizer Indicator */
+.di-eq {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
+.di-eq i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--di-text-muted);
+  font-style: normal;
+}
+
+.di-seg-live[data-live="ready"] .di-eq i {
+  background: var(--accent);
+  animation: di-eq-ready 1.8s ease-in-out infinite;
+}
+
+.di-seg-live[data-live="ready"] .di-eq i:nth-child(2) {
+  animation-delay: 0.25s;
+}
+
+.di-seg-live[data-live="ready"] .di-eq i:nth-child(3) {
+  animation-delay: 0.5s;
+}
+
+.di-seg-live[data-live="listening"] .di-eq i {
+  background: #10B981;
+  animation: di-eq-listen 0.62s ease-in-out infinite;
+}
+
+.di-seg-live[data-live="listening"] .di-eq i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.di-seg-live[data-live="listening"] .di-eq i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.di-seg-live[data-live="key_needed"] .di-eq i {
+  background: #EF4444;
+  height: 4px;
+}
+
+.di-seg-live[data-live="standby"] .di-eq i {
+  background: var(--di-text-muted);
+  height: 3.5px;
+}
+
+@keyframes di-eq-ready {
+  0%, 100% { height: 4px; opacity: 0.78; }
+  50% { height: 8px; opacity: 1; }
+}
+
+@keyframes di-eq-listen {
+  0%, 100% { height: 3px; }
+  50% { height: 10px; }
+}
+
+/* --- Custom Folio-Style Tooltip (Positioned cleanly BELOW hovered element) --- */
+.di-tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 120;
+  pointer-events: none;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--di-tip-bg);
+  border: 1px solid var(--di-tip-border);
+  color: var(--di-tip-text);
+  box-shadow: var(--di-tip-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  transform-origin: top center;
+  will-change: transform, opacity;
+}
+
+.di-tooltip.visible {
+  display: inline-flex;
+  animation: folio-tooltip-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.di-tooltip-arrow {
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: var(--di-tip-bg);
+  border-top: 1px solid var(--di-tip-border);
+  border-left: 1px solid var(--di-tip-border);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.di-tooltip-text {
+  position: relative;
+  z-index: 1;
+}
+
+.di-tooltip-kbd {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--di-tip-kbd-bg);
+  border: 1px solid var(--di-tip-kbd-border);
+  color: var(--di-tip-kbd-text);
+}
+
+@keyframes folio-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* --- Expanded Liquid-Glass Panel --- */
+.di-panel {
+  margin-top: 8px;
+  width: min(432px, calc(100vw - 24px));
+  border-radius: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--di-panel-border);
+  background: var(--di-panel-bg);
+  color: var(--di-text-active);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: var(--di-panel-shadow);
+  display: none;
+  flex-direction: column;
+  gap: 11px;
+  text-align: left;
+  pointer-events: auto;
+  transform-origin: top center;
+}
+
+#strataDynamicIsland.expanded .di-panel {
+  display: flex;
+  animation: di-panel-expand 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes di-panel-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.di-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--di-divider);
+}
+
+.di-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.di-panel-brand {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--di-text-active);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.di-ws-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 500;
+  background: var(--di-card-bg);
+  border: 1px solid var(--di-card-border);
+  color: var(--di-text-idle);
+}
+
+.di-ws-chip-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--di-text-muted);
+}
+
+.di-ws-chip-dot.live {
+  background: var(--accent);
+}
+
+.di-head-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.di-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--di-card-border);
+  background: var(--di-card-bg);
+  color: var(--di-text-idle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.di-icon-btn:hover {
+  color: var(--di-text-active);
+  border-color: var(--liquid-stroke);
+}
+
+.di-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.di-section-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--di-text-muted);
+}
+
+.di-card-box {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--di-card-bg);
+  border: 1px solid var(--di-card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 180ms ease;
+}
+
+.di-section.focused .di-card-box {
+  border-color: var(--di-card-active-border);
+}
+
+.di-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.di-kv-title {
+  font-weight: 600;
+  color: var(--di-text-active);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.di-kv-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--di-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.di-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.di-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.di-check-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--di-text-active);
+}
+
+.di-check-icon {
+  color: var(--di-text-muted);
+}
+
+.di-check-status {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--di-text-muted);
+}
+
+.di-check-status.ok {
+  color: #2F7D5B;
+}
+
+html.dark .di-check-status.ok {
+  color: #34D399;
+}
+
+.di-check-status.warn {
+  color: #B7791F;
+}
+
+html.dark .di-check-status.warn {
+  color: #FBBF24;
+}
+
+.di-check-status.bad {
+  color: #C53939;
+}
+
+html.dark .di-check-status.bad {
+  color: #F87171;
+}
+
+.di-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.di-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--di-card-border);
+  background: var(--di-card-bg);
+  color: var(--di-text-active);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.di-btn:hover:not(:disabled) {
+  border-color: var(--liquid-stroke);
+}
+
+.di-btn-primary {
+  background: #2F5D50;
+  border-color: #2F5D50;
+  color: #FAF9F7;
+}
+
+.di-btn-primary:hover:not(:disabled) {
+  background: #244A3F;
+}
+
+html.dark .di-btn-primary {
+  background: #34D399;
+  border-color: #34D399;
+  color: #111110;
+  font-weight: 600;
+}
+
+html.dark .di-btn-primary:hover:not(:disabled) {
+  background: #6EE7B7;
+}
+
+/* --- Live Visual Cursor Overlay (Folio OnboardingDemoStage Parity) --- */
+#strataLiveCursorOverlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 95;
+  overflow: hidden;
+}
+
+#strataLiveCursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+#strataLiveCursor.visible {
+  opacity: 1;
+}
+
+#strataCursorInner {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+#strataCursorRippleLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.strata-cursor-svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  transform: translate(-4.5px, -4.5px);
+  transition: transform 100ms ease;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.16));
+}
+
+#strataLiveCursor.clicking .strata-cursor-svg,
+.clicking .strata-cursor-svg {
+  transform: translate(-4.5px, -4.5px) scale(0.75);
+}
+
+.strata-cursor-halo {
+  stroke: #FFFFFF;
+}
+
+html.dark .strata-cursor-halo {
+  stroke: var(--ink-950, #111110);
+}
+
+.strata-cursor-arrow {
+  fill: var(--ink-950, #111110);
+  stroke: var(--ink-950, #111110);
+}
+
+html.dark .strata-cursor-arrow {
+  fill: var(--paper-50, #FAF9F7);
+  stroke: var(--paper-50, #FAF9F7);
+}
+
+.strata-click-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--accent, #2F5D50);
+  pointer-events: none;
+  animation: strata-click-ring 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes strata-click-ring {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.45);
+  }
+}
+
+.strata-cursor-caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  display: inline-block;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  min-width: 120px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(17, 17, 16, 0.92);
+  color: #FAF9F7;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: normal;
+  word-wrap: break-word;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 14px 28px -6px rgba(0, 0, 0, 0.28), 0 4px 10px -2px rgba(0, 0, 0, 0.16);
+  will-change: transform;
+}
+
+html.dark .strata-cursor-caption {
+  border-color: rgba(17, 17, 16, 0.14);
+  background: rgba(250, 249, 247, 0.96);
+  color: #111110;
+}
+
+.strata-cursor-caption.empty {
+  display: none;
+}
+
+/* --- Tutor Mode On-Screen Artistic SVG Annotations Layer --- */
+.strata-anno-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.strata-anno-svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.28));
+}
+
+.strata-anno-path {
+  transition: stroke-dashoffset 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.strata-anno-directional {
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.34));
+}
+
+.strata-anno-arrow-glow,
+.strata-anno-arrow-sheen {
+  transition: stroke-dashoffset 440ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.strata-anno-tapered-shaft {
+  animation: strata-anno-shaft-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.strata-anno-origin-ring {
+  animation: strata-anno-origin-pop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.strata-anno-origin-dot {
+  animation: strata-anno-origin-pop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.strata-anno-arrowhead {
+  animation: strata-anno-head-pop 240ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.strata-anno-dest-ring {
+  animation: strata-anno-dest-pulse 520ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both;
+}
+
+.strata-anno-stroke-group {
+  transition: opacity 220ms ease;
+}
+
+.strata-anno-stroke-group.leaving,
+.strata-anno-text-group.leaving {
+  opacity: 0;
+}
+
+.strata-anno-text-group {
+  animation: strata-anno-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: opacity 220ms ease;
+}
+
+.strata-anno-svg-text {
+  font-family: "Caveat", "Segoe Print", "Bradley Hand", cursive, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  paint-order: stroke fill;
+  stroke: rgba(17, 17, 16, 0.88);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+
+.strata-anno-svg-step {
+  font-family: "Caveat", "Segoe Print", cursive, sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.strata-anno-callout {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 280px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(17, 17, 16, 0.92);
+  color: #FAF9F7;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.32);
+  animation: strata-anno-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+html.dark .strata-anno-callout {
+  background: rgba(250, 249, 247, 0.96);
+  color: #111110;
+}
+
+.strata-anno-callout.leaving {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.strata-anno-badge-inline {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.strata-anno-box {
+  position: fixed;
+  border-radius: 10px;
+  border: 2px solid #2F5D50;
+  background: rgba(47, 93, 80, 0.14);
+  box-shadow: 0 0 0 3px rgba(47, 93, 80, 0.22), 0 10px 24px -6px rgba(0, 0, 0, 0.25);
+  animation: strata-anno-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+html.dark .strata-anno-box {
+  border-color: #34D399;
+  background: rgba(52, 211, 153, 0.14);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22), 0 10px 24px -6px rgba(0, 0, 0, 0.45);
+}
+
+.strata-anno-box.flash {
+  border-width: 1.5px;
+  background: rgba(47, 93, 80, 0.08);
+}
+
+.strata-anno-box.leaving {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.strata-anno-badge {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: #2F5D50;
+  color: #FAF9F7;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+}
+
+html.dark .strata-anno-badge {
+  background: #34D399;
+  color: #111110;
+}
+
+.strata-anno-note {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: rgba(17, 17, 16, 0.92);
+  color: #FAF9F7;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 10px 20px -4px rgba(0, 0, 0, 0.3);
+}
+
+html.dark .strata-anno-note {
+  background: rgba(250, 249, 247, 0.96);
+  color: #111110;
+}
+
+.strata-anno-note.above {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.strata-anno-note.align-right {
+  left: auto;
+  right: 0;
+}
+
+@keyframes strata-anno-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes strata-anno-shaft-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes strata-anno-origin-pop {
+  0% { opacity: 0; transform: scale(0.45); }
+  70% { opacity: 1; transform: scale(1.12); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes strata-anno-head-pop {
+  0% { opacity: 0; transform: scale(0.35); }
+  75% { opacity: 1; transform: scale(1.14); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes strata-anno-dest-pulse {
+  0% { opacity: 0; transform: scale(0.5); }
+  45% { opacity: 0.72; transform: scale(1.25); }
+  100% { opacity: 0.52; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #strataLiveCursor,
+  .strata-cursor-svg,
+  .di-seg-btn,
+  .strata-anno-path,
+  .strata-anno-arrow-glow,
+  .strata-anno-arrow-sheen {
+    transition: none !important;
+  }
+  .strata-click-ring,
+  .di-eq i,
+  .di-tooltip.visible,
+  #strataDynamicIsland.expanded .di-panel,
+  .strata-anno-tapered-shaft,
+  .strata-anno-origin-ring,
+  .strata-anno-origin-dot,
+  .strata-anno-arrowhead,
+  .strata-anno-dest-ring,
+  .strata-anno-text-group {
+    animation: none !important;
+  }
+}
