@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Coroutine
 
-from strata.config import StrataConfig, get_data_dir, load_config, save_config
+from strata.config import ApiKeyEntry, StrataConfig, get_data_dir, load_config, save_config
 from strata.decision import DecisionEngine
 from strata.desktop import DesktopController, InstantCommand, parse_instant_command
 from strata.memory import StrataMemoryStore
@@ -54,7 +54,7 @@ class StrataAgent:
         self.providers = ModelRouter(self.config, self.key_pool)
         self.decision = DecisionEngine(self.config, self.key_pool)
         self.desktop = DesktopController(self.config, headless=headless)
-        self.voice = VoiceEngine(self.config, self.data_dir)
+        self.voice = VoiceEngine(self.config, self.data_dir, key_pool=self.key_pool)
         self.research = ResearchClient(self.config, self.key_pool)
         self.studio = StudioEngine(self.config, self.data_dir, self.key_pool)
 
@@ -81,21 +81,42 @@ class StrataAgent:
 
     def update_config(self, patch: dict[str, Any]) -> StrataConfig:
         current = self.config.model_dump()
+        new_gemini_key = ""
         if "secrets" in patch and isinstance(patch["secrets"], dict):
             sec = current.get("secrets", {})
             for k, v in patch["secrets"].items():
-                if v is not None and v != "":
-                    sec[k] = v
+                if v is not None and (not isinstance(v, str) or v.strip() != ""):
+                    cleaned = v.strip() if isinstance(v, str) else v
+                    sec[k] = cleaned
+                    if k == "gemini_api_key" and isinstance(cleaned, str) and cleaned:
+                        new_gemini_key = cleaned
             current["secrets"] = sec
             patch = {k: v for k, v in patch.items() if k != "secrets"}
         current.update(patch)
         self.config = StrataConfig.model_validate(current)
+
+        if new_gemini_key:
+            pool = self.config.key_pools.setdefault("gemini", [])
+            existing_idx = next(
+                (i for i, entry in enumerate(pool) if entry.key.strip() == new_gemini_key),
+                None,
+            )
+            if existing_idx is not None:
+                entry = pool.pop(existing_idx)
+                entry.enabled = True
+                entry.cooldown_until = 0.0
+                entry.last_error = ""
+                pool.insert(0, entry)
+            else:
+                pool.insert(0, ApiKeyEntry(label="Primary (Setup)", key=new_gemini_key, enabled=True))
+
         # Keep sub-engines synchronized with updated config reference
         self.key_pool.config = self.config
         self.providers.config = self.config
         self.decision.config = self.config
         self.desktop.config = self.config
         self.voice.config = self.config
+        self.voice.key_pool.config = self.config
         self.research.config = self.config
         self.studio.config = self.config
         save_config(self.config, self.data_dir)
@@ -141,8 +162,18 @@ class StrataAgent:
                 latency_ms=round((time.perf_counter() - step_t0) * 1000.0, 2),
             )
             self._record_trace([step])
+            cursor_payload: dict[str, Any] = {
+                "action": "click" if instant.action in ("open_url", "open_app") else "navigate",
+                "x": 0.50 if instant.action in ("open_url", "open_app") else 0.50,
+                "y": 0.08 if instant.action == "open_url" else (0.50 if instant.action == "open_app" else 0.55),
+                "label": instant.action,
+                "caption": instant.description,
+                "ts": time.time(),
+            }
+            await self._emit("cursor_event", cursor_payload)
             await self._emit("step_completed", step.model_dump())
-            return self._finish_turn(raw_input, "instant_command", f"{instant.description}.", [step], t0)
+            reply_msg = out if instant.action in ("open_url", "open_app") and not self.desktop.headless else f"{instant.description}."
+            return self._finish_turn(raw_input, "instant_command", reply_msg, [step], t0)
 
         # 2. Classify intent via Path-of-Least-Resistance Router
         intent = classify_intent(resolved_input)
@@ -385,6 +416,17 @@ class StrataAgent:
                     latency_ms=decision.latency_ms,
                     decision=decision,
                 )
+                await self._emit(
+                    "cursor_event",
+                    {
+                        "action": "move",
+                        "x": float(target_el.x) if target_el else None,
+                        "y": float(target_el.y) if target_el else None,
+                        "label": target_el.label if target_el else resolved_input,
+                        "caption": f"Held: {target_el.label if target_el else resolved_input}",
+                        "ts": time.time(),
+                    },
+                )
                 await self._emit("decision_blocked", step.model_dump())
                 return self._finish_turn(
                     raw_input,
@@ -413,6 +455,17 @@ class StrataAgent:
                 decision=decision,
             )
             self._record_trace([step])
+            await self._emit(
+                "cursor_event",
+                {
+                    "action": "click",
+                    "x": float(target_el.x) if target_el else None,
+                    "y": float(target_el.y) if target_el else None,
+                    "label": target_el.label if target_el else resolved_input,
+                    "caption": f"Click: {target_el.label if target_el else resolved_input}",
+                    "ts": time.time(),
+                },
+            )
             await self._emit("step_completed", step.model_dump())
             return self._finish_turn(
                 raw_input,
@@ -453,6 +506,17 @@ class StrataAgent:
             result=exec_res,
         )
         self._record_trace([step])
+        await self._emit(
+            "cursor_event",
+            {
+                "action": "click",
+                "x": float(el["x"]) if el.get("x") is not None else None,
+                "y": float(el["y"]) if el.get("y") is not None else None,
+                "label": el.get("label", pending["goal"]),
+                "caption": f"Confirmed: {el.get('label', pending['goal'])}",
+                "ts": time.time(),
+            },
+        )
         return self._finish_turn(pending["goal"], "confirm", f"Confirmed and executed: {pending['goal']}.", [step], t0)
 
     def _record_trace(self, steps: list[ActionStep]) -> None:
